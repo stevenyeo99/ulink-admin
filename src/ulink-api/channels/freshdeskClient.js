@@ -50,6 +50,7 @@ async function call(method, path, body) {
 
 const get = (path) => call('GET', path);
 const post = (path, body) => call('POST', path, body);
+const put = (path, body) => call('PUT', path, body);
 
 // GET every page of a Freshdesk list path.
 async function getAllPages(path) {
@@ -68,4 +69,4 @@ async function download(url) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-module.exports = { isConfigured, get, post, getAllPages, download };
+module.exports = { isConfigured, get, post, put, getAllPages, download };

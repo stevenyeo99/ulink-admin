@@ -238,4 +238,38 @@ async function sendReply(submission, reply) {
   return { messageId: `fd-conv:${conversation.id}` };
 }
 
-module.exports = { fetchNewSubmissions, sendReply };
+// Status name -> number. Each account numbers its own custom statuses, so the code goes by name.
+// Read once per process; read again when a name is missing (a status added since).
+let statusIds = null;
+async function statusIdOf(name) {
+  for (let fresh = statusIds === null; ; fresh = true) {
+    if (fresh) {
+      const [field] = await freshdesk.get('/ticket_fields?type=default_status');
+      statusIds = Object.fromEntries(Object.entries(field?.choices || {}).map(([id, [label]]) => [label, Number(id)]));
+    }
+    if (statusIds[name] !== undefined) return statusIds[name];
+    if (fresh) throw new Error(`Freshdesk has no ticket status named "${name}"`);
+  }
+}
+
+/**
+ * Set a ticket's status (by name) and custom fields (cf_* name -> value). Sends a PUT only for what differs from the
+ * live ticket, so a repeat call changes nothing. A null or empty value is left out: it never clears a field.
+ * Returns 'updated' or 'unchanged'.
+ */
+async function updateTicket(ticketId, { status, fields = {} }) {
+  const ticket = await freshdesk.get(`/tickets/${ticketId}`);
+  const change = {};
+  if (status) {
+    const id = await statusIdOf(status);
+    if (ticket.status !== id) change.status = id;
+  }
+  const customFields = Object.fromEntries(Object.entries(fields)
+    .filter(([name, value]) => value != null && value !== '' && String(ticket.custom_fields?.[name] ?? '') !== String(value)));
+  if (Object.keys(customFields).length) change.custom_fields = customFields;
+  if (!Object.keys(change).length) return 'unchanged';
+  await freshdesk.put(`/tickets/${ticketId}`, change);
+  return 'updated';
+}
+
+module.exports = { fetchNewSubmissions, sendReply, updateTicket };

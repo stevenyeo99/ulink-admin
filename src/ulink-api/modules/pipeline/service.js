@@ -14,6 +14,7 @@ const consoleBarcodeService = require('../console-barcode/service');
 const iasClaimPreparationService = require('../ias-claim-preparation/service');
 const iasClaimCreationService = require('../ias-claim-creation/service');
 const iasClaimStpService = require('../ias-claim-stp/service');
+const freshdeskTicketUpdateService = require('../freshdesk-ticket-update/service');
 const apiClaimIntakeService = require('../api-claim-intake/service');
 const apiConsoleWatchService = require('../api-console-watch/service');
 const apiMaterialDownloadService = require('../api-material-download/service');
@@ -50,7 +51,11 @@ const STEPS = [
   // and the "not recognised" notice go out before the slower checks run.
   ['email-sender-claim-recognition', { run: () => emailSenderService.run({ taskTypes: ['DOCUMENT_COMPLETE_ACK', 'SUBMISSION_NOT_RECOGNIZED'] }) }],
   ['member-verification', memberVerificationService],
+  // Freshdesk only: the ticket shows the case's progress (FRESHDESK_TICKET_UPDATE_PLAN.md). The same step runs after
+  // each stage it shows, so each ticket status appears right after its own step. Skipped on the IMAP driver.
+  ['freshdesk-ticket-update', freshdeskTicketUpdateService],
   ['document-checking', documentCheckingService],
+  ['freshdesk-ticket-update', freshdeskTicketUpdateService],
   ['email-sender-member-verification', { run: () => emailSenderService.run({ taskTypes: ['MEMBER_VERIFY_ISSUE'] }) }],
   // The customer's missing-documents email and the team's internal copy (DOCUMENTS_INCOMPLETE).
   ['email-sender-document-checking', { run: () => emailSenderService.run({ taskTypes: ['MISSING_DOCUMENTS', 'DOCUMENTS_INCOMPLETE'] }) }],
@@ -65,6 +70,7 @@ const STEPS = [
   ['email-sender-console-upload', { run: () => emailSenderService.run({ taskTypes: ['CONSOLE_UPLOAD_ISSUE'] }) }],
   ['ias-claim-preparation', iasClaimPreparationService],
   ['ias-claim-creation', iasClaimCreationService],
+  ['freshdesk-ticket-update', freshdeskTicketUpdateService],
   ['email-sender-claim-approval-review', { run: () => emailSenderService.run({ taskTypes: ['CLAIM_APPROVAL_REVIEW', 'CLAIM_SUBMIT_ISSUE'] }) }],
   // Added 2026-09-15 — for STP (Case.isStp) claims only: polls IAS claim-status for the
   // settlement report, downloads it once ready, emails it to the customer.
