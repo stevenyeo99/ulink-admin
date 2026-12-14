@@ -1,8 +1,8 @@
 # Freshdesk ticket update plan
 
-The pipeline updates the Freshdesk ticket status and custom fields of an email case while the case moves through the pipeline. This is for a demo on the trial account `dynrtech-help.freshdesk.com`. API cases are out of scope.
+The pipeline updates the Freshdesk ticket status and custom fields of an email case while the case moves through the pipeline. The demo runs on the trial account `ulinkassist.freshdesk.com`. API cases are out of scope.
 
-Status: Phase 1 done (2026-12-04). Phase 2 open.
+Status: Phase 4 done (2026-12-14). Phase 5 open.
 
 ## Phases
 
@@ -10,7 +10,11 @@ Status: Phase 1 done (2026-12-04). Phase 2 open.
 |---|---|---|---|
 | 0 | Trial fields and statuses | Done | 2026-12-04 |
 | 1 | Update utility and pipeline step | Done | 2026-12-04 |
-| 2 | Demo run on dev | Open | |
+| 2 | Rules for the ULINK fields and statuses | Done | 2026-12-14 |
+| 3 | Code: status rules, Type, field list | Done | 2026-12-14 |
+| 4 | Page count on the folder upload path | Done | 2026-12-14 |
+| 5 | Demo on the trial, flowchart, code review | Open | |
+| 6 | Fields that wait for IAS | Part done: Company Name and Policy Holder Name (2026-12-14). Approved amount blocked (IAS) | |
 
 ## Phase 0: Trial fields and statuses
 
@@ -45,32 +49,66 @@ Statuses added on the trial: JD1-Pending Doc (8, SLA timer stops), JD2-Voided (9
 
 Production check (2026-12-14, live production field list): all 20 fields, the 4 statuses and the Claim Submission type exist in production with the same keys and choice text. Policy Holder Name is `cf_member_name` on both accounts. Only gap: production needs the STPAI choice in the three "By" dropdowns. VD adds it by hand, or `node --env-file=.env.prod scripts/freshdeskSetup.js` adds it (dry run first, `--apply` only with ULINK approval). Production also makes several fields required for agents (for example Console Barcode, LOG Amount), and the trial does not.
 
-The Rules and Phase 1 sections below still describe the demo fields and statuses of the 2nd trial (`dynrtech-help`). A new plan will change them to this list.
+Phase 1 below describes the first build for the 2nd trial (`dynrtech-help`) demo. Phase 3 changed it to the rules in this plan.
 
-## Rules (owner, 2026-12-04)
+## Rules (owner, 2026-12-14)
+
+These rules replace the demo rules of 2026-12-04 (Member Verify, Document Incomplete, Claim Submit, `cf_incurred_date`, `cf_claim_no`). They cover only the values that do not wait for IAS.
 
 Status of the ticket, from the case `currentStatus`:
 
 | Case status | Freshdesk status |
 |---|---|
-| Up to `RECOGNIZED` (and `NOT_RECOGNIZED`, `MANUAL_REVIEW`) | Open, no update |
-| After member verification, passed or failed, and every later status not listed below | Member Verify |
-| `INCOMPLETE` | Document Incomplete |
-| `CLAIM_CREATED`, `CSR_SENT` | Claim Submit |
+| `MEMBER_REVIEW_REQUIRED`, for every reason | JD2-Voided |
+| `INCOMPLETE` | JD1-Pending Doc |
+| `CLAIM_CREATED` | JD2-Pending Approval |
+| `CSR_SENT` | JD3-Approved |
+| Every other status | No update. The step does not touch the status. |
 
-Custom fields:
+Freshdesk sets Open on a new ticket, and the step never sets Open. So when a member replies with the missing documents, the ticket stays at JD1-Pending Doc until the case reaches the next status in the table, unless a Freshdesk automation reopens it. In production, the step also leaves the statuses that Ops set between these four.
 
-| Field | Source | Filled from |
+Type: "Claim Submission" (the default field `ticket_type`), once the case is `RECOGNIZED` or later.
+
+Custom fields. A field is sent when its source has a value. An empty source sends nothing and never clears a field.
+
+| Field | Source | Has a value from |
 |---|---|---|
-| `cf_ayasompo_case_number` (TPA Case Number) | `extractedFields.claim.insurer_case_number` | after the document check |
-| `cf_ayasompo_claim_number` (TPA Claim Number) | `extractedFields.policy.issue_no`, the form claim number | after the document check |
-| `cf_claimant_name` | `extractedFields.claimant.claimant_name` | after the document check |
-| `cf_policy_number` | `extractedFields.policy.policy_no` | after the document check |
-| `cf_incurred_date` | accident date, else appointment date (`claimDates().visit` in `modules/member-verification/sameDateClaims.js`) | after the document check |
-| `cf_claim_no` | `Case.claimNo`, returned by IAS | IAS submit |
-| `cf_claim_amount` | sum of `iasClaimPayload.Items[].PresentedAmt`, rounded | IAS submit |
+| `cf_company_name` | IAS policy holder type `POHO_TYPE_I` (individual): "AYAS". Any other type (G group, E employee): `extractedFields.policy.company_name` | member verification |
+| `cf_member_name` (Policy Holder Name) | `POHO_TYPE_I`: `extractedFields.policy.policy_holder_name`. Any other type: `extractedFields.policy.company_name` | member verification |
+| `cf_policy_number` | `extractedFields.policy.policy_no` | claim recognition |
+| `cf_ayasompo_case_number` | `extractedFields.claim.insurer_case_number` | claim recognition |
+| `cf_ayasompo_claim_number` | `extractedFields.policy.issue_no`, the form claim number | claim recognition |
+| `cf_claimant_name` | `extractedFields.claimant.claimant_name` | claim recognition |
+| `cf_name_of_the_bank` | `extractedFields.bank.bank_name` | claim recognition |
+| `cf_name_of_bank_account_holder` | `extractedFields.bank.bank_account_name` | claim recognition |
+| `cf_bank_account_number` | `extractedFields.bank.bank_account_number` | claim recognition |
+| `cf_claim_amount` | `extractedFields.claim.total_claim_amount`, the form total, rounded | claim recognition |
+| `cf_approved_claim_amount` | STP case only (`Case.isStp` true): `iasClaimResult.payload.totalApprovedAmt`, the IAS claim submit answer, rounded. Non-STP: empty | claim creation |
+| `cf_claim_submitted_date` | received date of the ticket's first email | email intake |
+| `cf_complete_claim_date` | date of the first case event to `MEMBER_VERIFIED` (all document checks passed, or a person confirmed them) | document checking |
+| `cf_dental_or_vision` | benefit type of the document check (`benefitTypeCheck` in `modules/document-checking/checklist.js`): DT is Dental Claim, VS is Vision Claim, any other is None | document checking |
+| `cf_no_of_documents` | `consoleUploadResult.pageCount`, the pages of the merged PDF | console upload |
+| `cf_claims_uploaded_date` | console upload date | console upload |
+| `cf_case_uploaded_by` | "STPAI" | console upload |
+| `cf_claim_number` | `Case.claimNo`, returned by IAS | `CLAIM_CREATED` |
+| `cf_case_done_by` | "STPAI" | `CLAIM_CREATED` |
+| `cf_case_approved_by` | "STPAI", STP claims only. A JD3 person approves the other claims in IAS and fills the field. | `CSR_SENT` |
 
-The two TPA fields are the same values that the IAS payload sends as `TpaCaseNumber` and `TpaClaimNumber` (`modules/ias-claim-preparation/payloadBuilder.js`). An empty source leaves the field blank.
+Dates go as `YYYY-MM-DD` in Myanmar time. Freshdesk shows them as "21 Nov, 2026".
+
+Owner decisions (2026-12-14): Claim Amount is the form total, not the IAS claim lines. JD2-Voided covers every member review reason. A status not in the table is left as it is. Case Approved By is STPAI for STP claims only. Complete Claim Date is the first `MEMBER_VERIFIED` date.
+
+Owner decisions after the code review (2026-12-14):
+
+- The step sends a ticket status once each time the case reaches that status. It records the send as a case event (block `freshdesk-ticket-update`). So a status that Ops set by hand later stays. Type and fields still go whenever the ticket differs.
+- A case that is not a claim yet (before recognition, `NOT_RECOGNIZED`, `MANUAL_REVIEW`) gets no type and no fields.
+- The step runs once, at the end of each pipeline run, to keep the Freshdesk calls low.
+
+The policy holder type is `payload.policyholder.SCMA_OID_POHO_TYPE` in the IAS Get Member Information response, which member verification saves as `Case.iasMemberInfoResponse` (added by IAS, 2026-12-14). The names come from the claim form; IAS only says individual or group (owner, 2026-12-14). A case verified before the IAS change has no `policyholder` section, so both fields stay empty until member verification runs again.
+
+An STP claim sends `isValidation: 'Y'`, so IAS validates it at submit and returns `totalApprovedAmt` (owner, 2026-12-14). The only sample is the spec example `docs/imp/day1/IAS/ias_claim_submission_api.json`. The Phase 5 demo with an STP claim must show that the real answer fills it.
+
+Waiting for IAS (Phase 6): Approved Claim Amount for a non-STP claim, and JD3-Approved for claims that a person approves, need the approved amount and status in Get Claim Status.
 
 ## Phase 1: Update utility and pipeline step
 
@@ -92,17 +130,45 @@ Test: one small test file, `tests/freshdeskTicketUpdate.test.js`. It covers the 
 
 No database change and no migration: the step compares with the live ticket.
 
-## Phase 2: Demo run on dev
+## Phase 2: Rules
 
-1. Send a claim email from the member mailbox to `support@dynrtech-help.freshdesk.com`.
-2. Run the pipeline steps one at a time from the console ("Run this step"), so that each status shows on the ticket.
-3. Make sure that the ticket shows Member Verify, then Document Incomplete or the filled fields, then Claim Submit with Claim No and Claim Amount.
+Done on 2026-12-14. The owner approved the rules above.
+
+## Phase 3: Code
+
+Files:
+
+- `modules/freshdesk-ticket-update/service.js`: replace the status rules and the field list with the rules above. Remove the stage gates: a field is sent when its value exists. Remove the demo statuses, `cf_incurred_date` and `cf_claim_no`.
+- `channels/freshdeskChannel.js`: `updateTicket` also sends Type (`type`), and compares it with the live ticket like the other values.
+- `modules/pipeline/service.js`: run the step once, at the end of the pipeline run, in place of the three runs after single steps.
+- `tests/freshdeskTicketUpdate.test.js`: the status rules, the field values for a sample case, and Type.
+
+No database change and no migration.
+
+## Phase 4: Page count on the folder upload path
+
+The folder upload path of the console upload does not keep a page count in `consoleUploadResult`. This phase adds it, so that No of Documents is filled on both upload paths.
+
+## Phase 5: Demo on the trial
+
+1. Send a claim email from the member mailbox to `support@ulinkassist.freshdesk.com`.
+2. Run the pipeline steps one at a time with `POST /api/jobs/pipeline/run` and body `{"steps": [...]}`, with `freshdesk-ticket-update` after each step, so that each status shows on the ticket.
+3. Make sure that the ticket shows Claim Submission and the form fields, then JD1-Pending Doc or JD2-Voided where the case stops, then JD2-Pending Approval with the Claim Number.
+4. Update `docs/system/flowchart/EMAIL_CASE_FLOWCHART.md`, and run the code review.
+
+## Phase 6: Fields that wait for IAS
+
+Starts when IAS returns the policy holder data and the approved amount. Each new value is one row in the field list.
+
+Before production: add STPAI to the three "By" dropdowns, test the production required fields on the trial, and get ULINK agreement that the pipeline may change a ticket status.
 
 ## Known limits
 
-- The steps run one after another in one pipeline run. A full run can move a ticket from Open to Claim Submit in about a minute.
-- An update replaces the status that a person set by hand. In production, ULINK Ops use about 40 statuses for their own work, so ULINK must agree on this before production.
-- One extra GET per case per step run.
+If the database write that records a sent status fails after the ticket PUT, the run reports an error for the case. The next run sends the status again, and can overwrite a status that Ops set in that time. This needs a database failure at that exact moment, so it stays as it is.
+
+- The step runs at the end of the pipeline run. A ticket shows only the status of the case at that moment, so a case that passes INCOMPLETE and CLAIM_CREATED in one run shows only the last one.
+- An update to one of the four statuses replaces the status that a person set by hand. In production, ULINK Ops use about 40 statuses for their own work, so ULINK must agree on this before production.
+- One extra GET per changed case per pipeline run.
 
 ## Phase log
 
@@ -110,3 +176,12 @@ No database change and no migration: the step compares with the live ticket.
 |---|---|---|
 | 2026-12-04 | 1 | Code done: `put` in `channels/freshdeskClient.js`, `updateTicket` in `channels/freshdeskChannel.js`, step `modules/freshdesk-ticket-update/service.js`, three places in `modules/pipeline/service.js`, test `tests/freshdeskTicketUpdate.test.js`. Live test on sample ticket 1: status Open to Member Verify and an amount, a repeat call sent nothing, then back to Open and the amount cleared. The step ran on dev with no email cases: nothing to update. The step does not show on the console workflow graph. For the demo, run single steps with `POST /api/jobs/pipeline/run` and body `{"steps": [...]}`. |
 | 2026-12-14 | 0 | New trial `ulinkassist.freshdesk.com` (3rd). Fields, statuses and type set up from the ULINK requirement with `scripts/freshdeskSetup.js` and `scripts/freshdeskTicketFields.json`, ids in Phase 0. Policy Holder Name changed to `cf_member_name` on the trial to match production (owner decision). Next: a plan to change the step to the new fields and statuses. |
+| 2026-12-14 | 2 | Rules approved by the owner for the ULINK fields and statuses that do not wait for IAS: Rules section and Phases 3 to 6. Next: Phase 3 code. |
+| 2026-12-14 | 3 | Code done: `modules/freshdesk-ticket-update/service.js` (status table, Type, 17-field list with no stage gates; the ticket's first email date and the first `MEMBER_VERIFIED` event read with the case), `updateTicket` sends Type (`channels/freshdeskChannel.js`), the step also runs after `console-barcode` and `ias-claim-stp` (`modules/pipeline/service.js`), test `tests/freshdeskTicketUpdate.test.js` (7 tests). Full test suite passes (841). The step ran on dev with no email cases: nothing to update. Next: Phase 4. |
+| 2026-12-14 | 3 | Code review changes: no type or fields before a case is a claim; a missing status name no longer blocks the type and fields; each ticket status is sent once per case status, recorded as a `freshdesk-ticket-update` case event (owner); the step runs once at the end of the pipeline run (owner). Not changed: a stale JD status after the case moves on (owner rule), the claim total is a number in the schema, No of Documents is pages by the requirement (folder path is Phase 4). Tests 8, full suite 842 pass. |
+| 2026-12-14 | 4 | Code done: `countPages` in `modules/console-upload/mergePdf.js` (same PDF and image rules as `mergeToPdf`, shared by `pageKind`); the folder method stores `pageCount` in `consoleUploadResult` (`modules/console-upload/service.js`). A file that cannot be read leaves the count empty and does not stop the upload. Test in `tests/mergePdfImageDpi.test.js`. Full suite passes. Next: Phase 5 demo. |
+| 2026-12-14 | 4 | Code review change: a failed page count is logged (`logger.warn`, case id and error). The count stays empty rather than a partial total. |
+| 2026-12-14 | 6 | IAS added `policyholder.SCMA_OID_POHO_TYPE` to Get Member Information. Company Name and Policy Holder Name added to the field list (owner rule: names from the claim form, IAS type decides individual or group; only `POHO_TYPE_I` is individual). Test 9 passes. Still blocked: Approved Claim Amount and JD3-Approved for non-STP claims (Get Claim Status). |
+| 2026-12-14 | 6 review | 1 finding fixed: member verification logs a same-status event each time it rechecks a MEMBER_REVIEW_REQUIRED case, so the ticket went back to JD2-Voided on every run. Now only a real status change, or this step's own record, counts (`statusSent`). Test 10 passes. |
+| 2026-12-14 | 6 | Approved Claim Amount added for STP cases only, from `totalApprovedAmt` in the IAS claim submit answer (owner). Non-STP stays empty until Get Claim Status has the amount. Test 11 passes. |
+| 2026-12-14 | 6 review | 3 findings. Fixed: the query loads only real status changes and this step's own records, so member review rechecks no longer pile up events. Fixed: Approved Claim Amount needs a claim number, so an STP claim that IAS rejected stays empty. Kept as a known limit: a failed record after a successful status PUT resends the status once. |

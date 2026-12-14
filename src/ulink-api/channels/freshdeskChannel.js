@@ -253,23 +253,30 @@ async function statusIdOf(name) {
 }
 
 /**
- * Set a ticket's status (by name) and custom fields (cf_* name -> value). Sends a PUT only for what differs from the
- * live ticket, so a repeat call changes nothing. A null or empty value is left out: it never clears a field.
- * Returns 'updated' or 'unchanged'.
+ * Set a ticket's status (by name), type (a Type choice) and custom fields (cf_* name -> value). Sends a PUT only for
+ * what differs from the live ticket, so a repeat call changes nothing. A null or empty value is left out: it never
+ * clears a field. Returns 'updated' or 'unchanged'.
  */
-async function updateTicket(ticketId, { status, fields = {} }) {
+async function updateTicket(ticketId, { status, type, fields = {} }) {
   const ticket = await freshdesk.get(`/tickets/${ticketId}`);
   const change = {};
+  // A status the account does not have must not hold back the type and fields: they go, then the error is raised.
+  let statusError = null;
   if (status) {
-    const id = await statusIdOf(status);
-    if (ticket.status !== id) change.status = id;
+    try {
+      const id = await statusIdOf(status);
+      if (ticket.status !== id) change.status = id;
+    } catch (error) {
+      statusError = error;
+    }
   }
+  if (type && ticket.type !== type) change.type = type;
   const customFields = Object.fromEntries(Object.entries(fields)
     .filter(([name, value]) => value != null && value !== '' && String(ticket.custom_fields?.[name] ?? '') !== String(value)));
   if (Object.keys(customFields).length) change.custom_fields = customFields;
-  if (!Object.keys(change).length) return 'unchanged';
-  await freshdesk.put(`/tickets/${ticketId}`, change);
-  return 'updated';
+  if (Object.keys(change).length) await freshdesk.put(`/tickets/${ticketId}`, change);
+  if (statusError) throw statusError;
+  return Object.keys(change).length ? 'updated' : 'unchanged';
 }
 
 module.exports = { fetchNewSubmissions, sendReply, updateTicket };

@@ -1,69 +1,100 @@
-const { Op } = require('sequelize');
-const { Case, EmailThread, EmailMessage } = require('../../db/models');
+const { Op, col } = require('sequelize');
+const { Case, CaseEvent, EmailThread, EmailMessage } = require('../../db/models');
 const config = require('../../config');
 const freshdesk = require('../../channels/freshdeskClient');
 const { updateTicket } = require('../../channels/freshdeskChannel');
-const { claimDates } = require('../member-verification/sameDateClaims');
+const { todayInIasTimezone } = require('../shared/iasDates');
 
 /**
- * freshdesk-ticket-update: shows an email case's progress on its Freshdesk ticket, as the ticket status and custom
- * fields (docs/imp/CR/SYSTEM_6/freshdesk/FRESHDESK_TICKET_UPDATE_PLAN.md). Email cases only; API cases are out of
- * scope. Runs after member-verification, document-checking and ias-claim-creation (modules/pipeline/service.js).
- * It compares with the live ticket, so a repeat run changes nothing and no database column is needed.
+ * freshdesk-ticket-update: shows an email case's progress on its Freshdesk ticket, as the ticket status, type and
+ * custom fields (Rules in docs/imp/CR/SYSTEM_6/freshdesk/FRESHDESK_TICKET_UPDATE_PLAN.md). Email cases only; API cases
+ * are out of scope. Runs once at the end of each pipeline run (modules/pipeline/service.js).
+ * Fields and type are compared with the live ticket, so a repeat run changes nothing. A status is sent once each time
+ * the case reaches it, and the send is recorded as a case event: a status that Ops set by hand later stays
+ * (owner, 2026-12-14). No database column is needed.
  */
+
+const BLOCK_NAME = 'freshdesk-ticket-update';
 
 // A case that changed in this window is looked at again on every run.
 const LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
-// Pipeline stages, in order. A field is filled once its case reaches the field's stage.
-const STAGES = ['MEMBER_VERIFY', 'DOCUMENT_CHECK', 'IAS_SUBMIT'];
-const NOT_VERIFIED_YET = ['EMAIL_RECEIVED', 'ATTACHMENTS_STORED', 'READY_FOR_DOCUMENT_READING', 'RECOGNIZED', 'NOT_RECOGNIZED', 'MANUAL_REVIEW'];
-const VERIFIED_NOT_CHECKED = ['MEMBER_REVIEW_REQUIRED', 'BENEFIT_REVIEW', 'READY_FOR_DOCUMENT_CHECKING'];
-const SUBMITTED = ['CLAIM_CREATED', 'CSR_SENT'];
+// Case status -> Freshdesk status (names as in ULINK production). Any other case status leaves the ticket status as
+// it is: Freshdesk sets Open on a new ticket, and Ops' own statuses stay (owner, 2026-12-14).
+const TICKET_STATUS = {
+  MEMBER_REVIEW_REQUIRED: 'JD2-Voided',
+  INCOMPLETE: 'JD1-Pending Doc',
+  CLAIM_CREATED: 'JD2-Pending Approval',
+  CSR_SENT: 'JD3-Approved',
+};
 
-// The stage a case status has reached: -1 before member verification. Every email status not listed above is past
-// the document check and before IAS submit (INCOMPLETE, the review holds, console upload, preparation, a failed submit).
-function stageOf(currentStatus) {
-  if (NOT_VERIFIED_YET.includes(currentStatus)) return -1;
-  if (VERIFIED_NOT_CHECKED.includes(currentStatus)) return STAGES.indexOf('MEMBER_VERIFY');
-  if (SUBMITTED.includes(currentStatus)) return STAGES.indexOf('IAS_SUBMIT');
-  return STAGES.indexOf('DOCUMENT_CHECK');
+// Before recognition, or not a claim: the ticket gets no type and no fields.
+const NOT_A_CLAIM_YET = ['EMAIL_RECEIVED', 'ATTACHMENTS_STORED', 'READY_FOR_DOCUMENT_READING', 'NOT_RECOGNIZED', 'MANUAL_REVIEW'];
+
+const STPAI = 'STPAI';
+const DENTAL_OR_VISION = { DT: 'Dental Claim', VS: 'Vision Claim' };
+
+// A date as Freshdesk takes it: YYYY-MM-DD, in Myanmar time like the rest of ULINK's dates.
+const dateOf = (value) => (value ? todayInIasTimezone(new Date(value)) : null);
+
+// Individual or group policy: IAS's policy holder type, saved by member verification. Only POHO_TYPE_I is
+// individual; group (G), employee (E) and any other type follow the group rule (owner, 2026-12-14).
+const holderType = (c) => c.iasMemberInfoResponse?.payload?.policyholder?.SCMA_OID_POHO_TYPE;
+const isIndividual = (c) => holderType(c) === 'POHO_TYPE_I';
+
+function rounded(value) {
+  const number = Number(value);
+  return value != null && value !== '' && Number.isFinite(number) ? Math.round(number) : null;
 }
 
-// The ticket status for a case status. Null: leave the ticket as it is (Open from Freshdesk).
-function ticketStatus(currentStatus) {
-  const stage = STAGES[stageOf(currentStatus)];
-  if (!stage) return null;
-  if (stage === 'IAS_SUBMIT') return 'Claim Submit';
-  if (currentStatus === 'INCOMPLETE') return 'Document Incomplete';
-  return 'Member Verify';
-}
+// The ticket's custom fields: name -> value for this case. A null value is not sent. A new property is one row here
+// (and the field in Freshdesk, scripts/freshdeskTicketFields.json). Names match ULINK production.
+const FIELDS = {
+  // Names from the claim form; IAS only says individual or group. Individual: Company Name AYAS, Policy Holder Name
+  // the holder. Group: both the company name. No IAS type yet: both empty.
+  cf_company_name: (c) => (!holderType(c) ? null : isIndividual(c) ? 'AYAS' : c.extractedFields?.policy?.company_name),
+  cf_member_name: (c) => (!holderType(c) ? null
+    : isIndividual(c) ? c.extractedFields?.policy?.policy_holder_name : c.extractedFields?.policy?.company_name),
+  cf_policy_number: (c) => c.extractedFields?.policy?.policy_no,
+  cf_ayasompo_case_number: (c) => c.extractedFields?.claim?.insurer_case_number,
+  cf_ayasompo_claim_number: (c) => c.extractedFields?.policy?.issue_no,
+  cf_claimant_name: (c) => c.extractedFields?.claimant?.claimant_name,
+  cf_name_of_the_bank: (c) => c.extractedFields?.bank?.bank_name,
+  cf_name_of_bank_account_holder: (c) => c.extractedFields?.bank?.bank_account_name,
+  cf_bank_account_number: (c) => c.extractedFields?.bank?.bank_account_number,
+  cf_claim_amount: (c) => rounded(c.extractedFields?.claim?.total_claim_amount),
+  // STP only, once IAS created the claim (claimNo; a rejected submit also saves its answer in iasClaimResult). IAS
+  // validates an STP claim at submit (isValidation Y) and answers with the approved total. A non-STP
+  // claim is approved later by a person in IAS, so it waits for Get Claim Status (Phase 6).
+  cf_approved_claim_amount: (c) => (c.isStp === true && c.claimNo ? rounded(c.iasClaimResult?.payload?.totalApprovedAmt) : null),
+  cf_claim_submitted_date: (c, facts) => dateOf(facts.receivedAt),
+  cf_complete_claim_date: (c, facts) => dateOf(facts.completedAt),
+  cf_dental_or_vision: (c) => {
+    const item = (c.documentCheckResult?.checklist || []).find((i) => i?.code === 'BENEFIT_TYPE');
+    return item ? DENTAL_OR_VISION[item.benefitType?.code] || 'None' : null;
+  },
+  cf_no_of_documents: (c) => c.consoleUploadResult?.pageCount,
+  cf_claims_uploaded_date: (c) => dateOf(c.consoleUploadResult?.completedAt),
+  cf_case_uploaded_by: (c) => (c.consoleUploadResult ? STPAI : null),
+  cf_claim_number: (c) => c.claimNo,
+  cf_case_done_by: (c) => (c.claimNo ? STPAI : null),
+  // STP claims only: a JD3 person approves the others in IAS and fills it.
+  cf_case_approved_by: (c) => (c.currentStatus === 'CSR_SENT' ? STPAI : null),
+};
 
-// The amount sent to IAS: the claim lines added up. Freshdesk's number field takes whole numbers only.
-function claimAmount(caseRecord) {
-  const amounts = (caseRecord.iasClaimPayload?.Items || []).map((item) => Number(item?.PresentedAmt)).filter(Number.isFinite);
-  return amounts.length ? Math.round(amounts.reduce((sum, amount) => sum + amount, 0)) : null;
-}
-
-// The ticket's custom fields. A new property is one row here (and the field in Freshdesk). Names match ULINK
-// production (freshdesk_ticket_fields.md). The TPA numbers are the ones the IAS payload sends (payloadBuilder.js).
-const FIELDS = [
-  { name: 'cf_ayasompo_case_number', stage: 'DOCUMENT_CHECK', value: (c) => c.extractedFields?.claim?.insurer_case_number },
-  { name: 'cf_ayasompo_claim_number', stage: 'DOCUMENT_CHECK', value: (c) => c.extractedFields?.policy?.issue_no },
-  { name: 'cf_claimant_name', stage: 'DOCUMENT_CHECK', value: (c) => c.extractedFields?.claimant?.claimant_name },
-  { name: 'cf_policy_number', stage: 'DOCUMENT_CHECK', value: (c) => c.extractedFields?.policy?.policy_no },
-  { name: 'cf_incurred_date', stage: 'DOCUMENT_CHECK', value: (c) => claimDates(c.extractedFields || {}).visit },
-  { name: 'cf_claim_no', stage: 'IAS_SUBMIT', value: (c) => c.claimNo },
-  { name: 'cf_claim_amount', stage: 'IAS_SUBMIT', value: claimAmount },
-];
-
-// What the ticket must show for this case: { status, fields }.
-function ticketUpdateFor(caseRecord) {
-  const reached = stageOf(caseRecord.currentStatus);
-  const fields = Object.fromEntries(FIELDS
-    .filter((field) => reached >= STAGES.indexOf(field.stage))
-    .map((field) => [field.name, field.value(caseRecord) ?? null]));
-  return { status: ticketStatus(caseRecord.currentStatus), fields };
+/**
+ * What the ticket must show for this case: { status, type, fields }.
+ * facts: what the case row does not hold, read with it: receivedAt (the ticket's first email), completedAt (the
+ * first MEMBER_VERIFIED event, all document checks passed) and statusSent (this step already sent the ticket status
+ * for the case's current status).
+ */
+function ticketUpdateFor(caseRecord, facts = {}) {
+  if (NOT_A_CLAIM_YET.includes(caseRecord.currentStatus)) return { status: null, type: null, fields: {} };
+  return {
+    status: facts.statusSent ? null : TICKET_STATUS[caseRecord.currentStatus] || null,
+    type: 'Claim Submission',
+    fields: Object.fromEntries(Object.entries(FIELDS).map(([name, value]) => [name, value(caseRecord, facts) ?? null])),
+  };
 }
 
 function notConfiguredReason() {
@@ -72,30 +103,82 @@ function notConfiguredReason() {
   return null;
 }
 
-// Email cases changed in the window that came from a Freshdesk ticket, with that ticket's id.
+// Whether this step already sent the ticket status for the case's current status: its own record comes after the last
+// time the case reached that status. A same-status event from another step (a member review recheck logs one every
+// run) is not a new arrival. events: oldest first.
+function statusSent(events, currentStatus) {
+  const last = events
+    .filter((event) => event.newStatus === currentStatus && (event.blockName === BLOCK_NAME || event.prevStatus !== event.newStatus))
+    .pop();
+  return last?.blockName === BLOCK_NAME;
+}
+
+// Email cases changed in the window that came from a Freshdesk ticket, with that ticket's id and the facts the
+// fields need beyond the case row.
 async function casesWithTickets() {
   const cases = await Case.findAll({
     where: { source: 'EMAIL', updatedAt: { [Op.gte]: new Date(Date.now() - LOOKBACK_MS) } },
-    include: [{
-      model: EmailThread,
-      required: true,
-      attributes: ['id'],
-      include: [{ model: EmailMessage, required: true, attributes: ['messageId'], where: { direction: 'inbound', messageId: { [Op.like]: 'fd-ticket:%' } } }],
-    }],
+    include: [
+      {
+        model: EmailThread,
+        required: true,
+        attributes: ['id'],
+        include: [{
+          model: EmailMessage,
+          required: true,
+          attributes: ['messageId', 'receivedAt', 'createdAt'],
+          where: { direction: 'inbound', messageId: { [Op.like]: 'fd-ticket:%' } },
+        }],
+      },
+      {
+        model: CaseEvent,
+        required: false,
+        attributes: ['blockName', 'prevStatus', 'newStatus', 'createdAt'],
+        // Real status changes and this step's own records only: a member review recheck writes a same-status event
+        // every run, and loading those would grow without end (statusSent ignores them too).
+        where: {
+          newStatus: ['MEMBER_VERIFIED', ...Object.keys(TICKET_STATUS)],
+          [Op.or]: [{ blockName: BLOCK_NAME }, { prevStatus: null }, { prevStatus: { [Op.ne]: col('CaseEvents.new_status') } }],
+        },
+      },
+    ],
   });
-  return cases.map((caseRecord) => ({
-    caseRecord,
-    ticketId: caseRecord.EmailThreads[0].EmailMessages[0].messageId.slice('fd-ticket:'.length),
-  }));
+  return cases.map((caseRecord) => {
+    const ticketMessage = caseRecord.EmailThreads[0].EmailMessages[0];
+    const events = [...caseRecord.CaseEvents].sort((a, b) => a.createdAt - b.createdAt);
+    const verified = events.find((event) => event.newStatus === 'MEMBER_VERIFIED' && event.blockName !== BLOCK_NAME);
+    return {
+      caseRecord,
+      ticketId: ticketMessage.messageId.slice('fd-ticket:'.length),
+      facts: {
+        receivedAt: ticketMessage.receivedAt || ticketMessage.createdAt,
+        completedAt: verified?.createdAt || null,
+        statusSent: statusSent(events, caseRecord.currentStatus),
+      },
+    };
+  });
+}
+
+// Records that the ticket status for the case's current status went out, so later runs leave the ticket status alone.
+async function recordStatusSent(caseRecord, ticketId, status) {
+  await CaseEvent.create({
+    caseId: caseRecord.id,
+    blockName: BLOCK_NAME,
+    prevStatus: caseRecord.currentStatus,
+    newStatus: caseRecord.currentStatus,
+    message: `Freshdesk ticket ${ticketId} status set to ${status}`,
+  });
 }
 
 async function run() {
   const notConfigured = notConfiguredReason();
   if (notConfigured) throw new Error(`freshdesk-ticket-update: ${notConfigured}`);
   const summary = { updated: 0, unchanged: 0, errors: [] };
-  for (const { caseRecord, ticketId } of await casesWithTickets()) {
+  for (const { caseRecord, ticketId, facts } of await casesWithTickets()) {
     try {
-      summary[await updateTicket(ticketId, ticketUpdateFor(caseRecord))] += 1;
+      const update = ticketUpdateFor(caseRecord, facts);
+      summary[await updateTicket(ticketId, update)] += 1;
+      if (update.status) await recordStatusSent(caseRecord, ticketId, update.status);
     } catch (error) {
       // Left for the next run; the case itself does not change.
       summary.errors.push({ caseId: caseRecord.id, ticketId, error: error.message });
@@ -104,4 +187,4 @@ async function run() {
   return summary;
 }
 
-module.exports = { run, notConfiguredReason, ticketUpdateFor };
+module.exports = { run, notConfiguredReason, ticketUpdateFor, statusSent };

@@ -8,7 +8,8 @@ const { gatherAttachments } = require('../shared/gatherAttachments');
 const { datePathSegments } = require('../shared/datePathSegments');
 const { queueDedupedTask } = require('../shared/emailTaskQueue');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
-const { mergeToPdf } = require('./mergePdf');
+const { mergeToPdf, countPages } = require('./mergePdf');
+const logger = require('../../utils/logger');
 const { uploadToConsole, UploadRejected } = require('./clUploadClient');
 
 const BLOCK_NAME = 'console-upload';
@@ -99,17 +100,26 @@ async function writeToConsoleRoot(key, bytes) {
 async function uploadCase(caseRecord) {
   const plan = await planUpload(caseRecord);
   const storage = getStorageAdapter();
+  const copied = [];
 
   for (const { attachment, destFilename } of plan.files) {
     const bytes = await storage.get(attachment.storageRef);
     await writeToConsoleRoot(`${plan.folder}/${destFilename}`, bytes);
+    copied.push({ bytes, contentType: attachment.contentType, filename: attachment.originalFilename });
   }
+  // Only for the Freshdesk page count: a file that cannot be read leaves it empty (not a partial, wrong total) and never
+  // stops the upload.
+  const pageCount = await countPages(copied).catch((error) => {
+    logger.warn('console-upload: page count failed, No of Documents left empty', { caseId: caseRecord.id, error: error.message });
+    return null;
+  });
 
   return {
     caseId: plan.caseId,
     folder: plan.folder,
     barcode: plan.barcode,
     completedAt: plan.completedAt,
+    pageCount,
     files: plan.files.map(({ attachment, destFilename }) => ({ originalFilename: attachment.originalFilename, destFilename })),
   };
 }
@@ -124,7 +134,7 @@ async function persistOutcome(caseRecord, outcome) {
         // completedAt: the moment documents were confirmed complete and archived (this job
         // only ever runs immediately after document-checking passes) — read back by
         // ias-claim-preparation/service.js for the CL_CLAIM_API payload's docCompleteDate.
-        consoleUploadResult: { folder: outcome.folder, files: outcome.files, completedAt: outcome.completedAt.toISOString() },
+        consoleUploadResult: { folder: outcome.folder, files: outcome.files, completedAt: outcome.completedAt.toISOString(), pageCount: outcome.pageCount },
       },
       { where: { id: caseRecord.id }, transaction }
     );

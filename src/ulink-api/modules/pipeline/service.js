@@ -51,11 +51,7 @@ const STEPS = [
   // and the "not recognised" notice go out before the slower checks run.
   ['email-sender-claim-recognition', { run: () => emailSenderService.run({ taskTypes: ['DOCUMENT_COMPLETE_ACK', 'SUBMISSION_NOT_RECOGNIZED'] }) }],
   ['member-verification', memberVerificationService],
-  // Freshdesk only: the ticket shows the case's progress (FRESHDESK_TICKET_UPDATE_PLAN.md). The same step runs after
-  // each stage it shows, so each ticket status appears right after its own step. Skipped on the IMAP driver.
-  ['freshdesk-ticket-update', freshdeskTicketUpdateService],
   ['document-checking', documentCheckingService],
-  ['freshdesk-ticket-update', freshdeskTicketUpdateService],
   ['email-sender-member-verification', { run: () => emailSenderService.run({ taskTypes: ['MEMBER_VERIFY_ISSUE'] }) }],
   // The customer's missing-documents email and the team's internal copy (DOCUMENTS_INCOMPLETE).
   ['email-sender-document-checking', { run: () => emailSenderService.run({ taskTypes: ['MISSING_DOCUMENTS', 'DOCUMENTS_INCOMPLETE'] }) }],
@@ -70,7 +66,6 @@ const STEPS = [
   ['email-sender-console-upload', { run: () => emailSenderService.run({ taskTypes: ['CONSOLE_UPLOAD_ISSUE'] }) }],
   ['ias-claim-preparation', iasClaimPreparationService],
   ['ias-claim-creation', iasClaimCreationService],
-  ['freshdesk-ticket-update', freshdeskTicketUpdateService],
   ['email-sender-claim-approval-review', { run: () => emailSenderService.run({ taskTypes: ['CLAIM_APPROVAL_REVIEW', 'CLAIM_SUBMIT_ISSUE'] }) }],
   // Added 2026-09-15 — for STP (Case.isStp) claims only: polls IAS claim-status for the
   // settlement report, downloads it once ready, emails it to the customer.
@@ -79,6 +74,9 @@ const STEPS = [
   // same reasoning as ias-claim-creation's own CLAIM_CREATED_NOTIFICATION task above.
   ['ias-claim-stp', iasClaimStpService],
   ['email-sender-csr-report', { run: () => emailSenderService.run({ taskTypes: ['CSR_REPORT'] }) }],
+  // Freshdesk only: the ticket shows the case's progress (FRESHDESK_TICKET_UPDATE_PLAN.md). Once, at the end, so each
+  // changed case costs one ticket read per run (Freshdesk rate limit). Skipped on the IMAP driver.
+  ['freshdesk-ticket-update', freshdeskTicketUpdateService],
 ];
 
 // API case workflow (docs/imp/day1/api-case-workflow.md section 5) — its own orchestrator,

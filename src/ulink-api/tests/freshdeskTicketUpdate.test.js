@@ -1,48 +1,128 @@
 // modules/freshdesk-ticket-update + channels/freshdeskChannel.js updateTicket: the ticket follows the email case.
 jest.mock('../config', () => ({ channel: { driver: 'freshdesk' }, freshdesk: { domain: 'x.freshdesk.com', apiKey: 'k' } }));
 jest.mock('../db/models', () => ({ EmailMessage: {}, Case: {}, EmailThread: {} }));
-const { ticketUpdateFor } = require('../modules/freshdesk-ticket-update/service');
+const { ticketUpdateFor, statusSent } = require('../modules/freshdesk-ticket-update/service');
 const { updateTicket } = require('../channels/freshdeskChannel');
 
 const extractedFields = {
-  claim: { insurer_case_number: 'AYA-CL-26034880', accident_date: null, appointment_date: '2026-11-20' },
-  policy: { issue_no: 'CL/YGN/AYH/26027127', policy_no: 'P-1' },
+  claim: { insurer_case_number: 'AYA-CL-26034880', total_claim_amount: '20000.4' },
+  policy: { issue_no: 'CL/YGN/AYH/26027127', policy_no: 'P-1', company_name: 'IRRAWADDY GREEN TOWERS LIMITED', policy_holder_name: 'Daw Hla' },
   claimant: { claimant_name: 'Mg Mg' },
+  bank: { bank_name: 'KBZ', bank_account_name: 'Mg Mg', bank_account_number: '123' },
 };
-const caseAt = (currentStatus) => ({
-  currentStatus,
-  extractedFields,
-  claimNo: 'CL-9',
-  iasClaimPayload: { Items: [{ PresentedAmt: 15000.4 }, { PresentedAmt: '5000' }] },
+const benefit = (code) => ({ checklist: [{ code: 'BENEFIT_TYPE', benefitType: { code } }] });
+const caseAt = (currentStatus, more = {}) => ({ currentStatus, extractedFields, ...more });
+// 2026-12-01T18:00Z is 2026-12-02 00:30 in Myanmar (UTC+6:30).
+const facts = { receivedAt: new Date('2026-12-01T18:00:00Z'), completedAt: new Date('2026-12-03T02:00:00Z') };
+
+it('maps the four case statuses to the ULINK ticket statuses and leaves the others alone', () => {
+  expect(ticketUpdateFor(caseAt('MEMBER_REVIEW_REQUIRED')).status).toBe('JD2-Voided');
+  expect(ticketUpdateFor(caseAt('INCOMPLETE')).status).toBe('JD1-Pending Doc');
+  expect(ticketUpdateFor(caseAt('CLAIM_CREATED')).status).toBe('JD2-Pending Approval');
+  expect(ticketUpdateFor(caseAt('CSR_SENT')).status).toBe('JD3-Approved');
+  for (const other of ['RECOGNIZED', 'READY_FOR_DOCUMENT_CHECKING', 'DOCUMENTS_REVIEW', 'MEMBER_VERIFIED', 'DOCUMENTS_UPLOADED']) {
+    expect(ticketUpdateFor(caseAt(other)).status).toBeNull();
+  }
 });
 
-it('maps each case status to its ticket status', () => {
-  expect(ticketUpdateFor(caseAt('RECOGNIZED')).status).toBeNull();
-  expect(ticketUpdateFor(caseAt('MEMBER_REVIEW_REQUIRED')).status).toBe('Member Verify');
-  expect(ticketUpdateFor(caseAt('READY_FOR_DOCUMENT_CHECKING')).status).toBe('Member Verify');
-  expect(ticketUpdateFor(caseAt('INCOMPLETE')).status).toBe('Document Incomplete');
-  expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED')).status).toBe('Member Verify');
-  expect(ticketUpdateFor(caseAt('CLAIM_CREATED')).status).toBe('Claim Submit');
-  expect(ticketUpdateFor(caseAt('CSR_SENT')).status).toBe('Claim Submit');
+it('sends the ticket status only once per time the case reaches it, so a status Ops set later stays', () => {
+  expect(ticketUpdateFor(caseAt('CLAIM_CREATED'), { statusSent: false }).status).toBe('JD2-Pending Approval');
+  const again = ticketUpdateFor(caseAt('CLAIM_CREATED', { claimNo: 'CL-9' }), { statusSent: true });
+  expect(again.status).toBeNull();
+  expect(again.fields.cf_claim_number).toBe('CL-9');
 });
 
-it('fills the form fields after the document check, and Claim No and amount after the IAS submit', () => {
-  expect(ticketUpdateFor(caseAt('READY_FOR_DOCUMENT_CHECKING')).fields).toEqual({});
-  expect(ticketUpdateFor(caseAt('INCOMPLETE')).fields).toEqual({
+it('knows the status went out, until the case reaches it again; a member review recheck is not a new arrival', () => {
+  const event = (blockName, prevStatus, newStatus) => ({ blockName, prevStatus, newStatus });
+  const reached = event('member-verification', 'RECOGNIZED', 'MEMBER_REVIEW_REQUIRED');
+  const sent = event('freshdesk-ticket-update', 'MEMBER_REVIEW_REQUIRED', 'MEMBER_REVIEW_REQUIRED');
+  const recheck = event('member-verification', 'MEMBER_REVIEW_REQUIRED', 'MEMBER_REVIEW_REQUIRED');
+  expect(statusSent([reached], 'MEMBER_REVIEW_REQUIRED')).toBe(false);
+  expect(statusSent([reached, sent], 'MEMBER_REVIEW_REQUIRED')).toBe(true);
+  expect(statusSent([reached, sent, recheck], 'MEMBER_REVIEW_REQUIRED')).toBe(true);
+  const reachedAgain = event('member-verification', 'READY_FOR_DOCUMENT_READING', 'MEMBER_REVIEW_REQUIRED');
+  expect(statusSent([reached, sent, reachedAgain], 'MEMBER_REVIEW_REQUIRED')).toBe(false);
+});
+
+it('marks the ticket as a claim submission once the case is recognized', () => {
+  expect(ticketUpdateFor(caseAt('READY_FOR_DOCUMENT_READING')).type).toBeNull();
+  expect(ticketUpdateFor(caseAt('NOT_RECOGNIZED'), facts)).toEqual({ status: null, type: null, fields: {} });
+  expect(ticketUpdateFor(caseAt('MANUAL_REVIEW'), facts)).toEqual({ status: null, type: null, fields: {} });
+  expect(ticketUpdateFor(caseAt('RECOGNIZED')).type).toBe('Claim Submission');
+});
+
+it('fills each field once its source has a value', () => {
+  expect(ticketUpdateFor(caseAt('RECOGNIZED'), { receivedAt: facts.receivedAt }).fields).toEqual({
+    cf_company_name: null,
+    cf_member_name: null,
+    cf_policy_number: 'P-1',
     cf_ayasompo_case_number: 'AYA-CL-26034880',
     cf_ayasompo_claim_number: 'CL/YGN/AYH/26027127',
     cf_claimant_name: 'Mg Mg',
-    cf_policy_number: 'P-1',
-    cf_incurred_date: '2026-11-20',
+    cf_name_of_the_bank: 'KBZ',
+    cf_name_of_bank_account_holder: 'Mg Mg',
+    cf_bank_account_number: '123',
+    cf_claim_amount: 20000,
+    cf_approved_claim_amount: null,
+    cf_claim_submitted_date: '2026-12-02',
+    cf_complete_claim_date: null,
+    cf_dental_or_vision: null,
+    cf_no_of_documents: null,
+    cf_claims_uploaded_date: null,
+    cf_case_uploaded_by: null,
+    cf_claim_number: null,
+    cf_case_done_by: null,
+    cf_case_approved_by: null,
   });
-  expect(ticketUpdateFor(caseAt('CLAIM_CREATED')).fields).toMatchObject({ cf_claim_no: 'CL-9', cf_claim_amount: 20000 });
+
+  const created = ticketUpdateFor(caseAt('CLAIM_CREATED', {
+    documentCheckResult: benefit('DT'),
+    consoleUploadResult: { pageCount: 7, completedAt: '2026-12-03T03:00:00Z' },
+    claimNo: 'CL-9',
+  }), facts).fields;
+  expect(created).toMatchObject({
+    cf_complete_claim_date: '2026-12-03',
+    cf_dental_or_vision: 'Dental Claim',
+    cf_no_of_documents: 7,
+    cf_claims_uploaded_date: '2026-12-03',
+    cf_case_uploaded_by: 'STPAI',
+    cf_claim_number: 'CL-9',
+    cf_case_done_by: 'STPAI',
+    cf_case_approved_by: null,
+  });
+  expect(ticketUpdateFor(caseAt('CSR_SENT', { claimNo: 'CL-9' }), facts).fields.cf_case_approved_by).toBe('STPAI');
+});
+
+it('names the company and policy holder from the form, by the IAS policy holder type', () => {
+  const withType = (type) => caseAt('MEMBER_VERIFIED', { iasMemberInfoResponse: { payload: { policyholder: { SCMA_OID_POHO_TYPE: type } } } });
+  const names = (type) => {
+    const { cf_company_name: company, cf_member_name: holder } = ticketUpdateFor(withType(type)).fields;
+    return [company, holder];
+  };
+  expect(names('POHO_TYPE_I')).toEqual(['AYAS', 'Daw Hla']);
+  expect(names('POHO_TYPE_G')).toEqual(['IRRAWADDY GREEN TOWERS LIMITED', 'IRRAWADDY GREEN TOWERS LIMITED']);
+  expect(names('POHO_TYPE_E')).toEqual(['IRRAWADDY GREEN TOWERS LIMITED', 'IRRAWADDY GREEN TOWERS LIMITED']);
+  expect(names(undefined)).toEqual([null, null]);
+});
+
+it('writes the IAS approved total for an STP claim only', () => {
+  const created = (isStp, claimNo = 'CL-9') => caseAt('CLAIM_CREATED', { isStp, claimNo, iasClaimResult: { payload: { totalApprovedAmt: 18800.4 } } });
+  expect(ticketUpdateFor(created(true)).fields.cf_approved_claim_amount).toBe(18800);
+  expect(ticketUpdateFor(created(false)).fields.cf_approved_claim_amount).toBeNull();
+  expect(ticketUpdateFor(created(null)).fields.cf_approved_claim_amount).toBeNull();
+  expect(ticketUpdateFor(created(true, null)).fields.cf_approved_claim_amount).toBeNull(); // IAS rejected the submit
+});
+
+it('writes None for a benefit type that is not dental or vision', () => {
+  expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { documentCheckResult: benefit('VS') })).fields.cf_dental_or_vision).toBe('Vision Claim');
+  expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { documentCheckResult: benefit('OP') })).fields.cf_dental_or_vision).toBe('None');
 });
 
 describe('updateTicket', () => {
   const realFetch = global.fetch;
   afterEach(() => { global.fetch = realFetch; });
   const reply = (body) => ({ ok: true, status: 200, headers: { get: () => '0' }, json: async () => body });
-  const statusField = [{ choices: { 2: ['Open', 'Open'], 8: ['Member Verify', 'Being Processed'] } }];
+  const statusField = [{ choices: { 2: ['Open', 'Open'], 8: ['JD1-Pending Doc', 'JD1-Pending Doc'] } }];
 
   function fakeFreshdesk(ticket) {
     global.fetch = jest.fn(async (url, init) => {
@@ -55,19 +135,23 @@ describe('updateTicket', () => {
 
   it('sends only what differs, and never clears a field with an empty value', async () => {
     fakeFreshdesk({ id: 4, status: 2, custom_fields: { cf_claimant_name: 'Mg Mg', cf_policy_number: null } });
-    const result = await updateTicket(4, { status: 'Member Verify', fields: { cf_claimant_name: 'Mg Mg', cf_policy_number: 'P-1', cf_claim_no: null } });
+    const result = await updateTicket(4, {
+      status: 'JD1-Pending Doc', type: 'Claim Submission', fields: { cf_claimant_name: 'Mg Mg', cf_policy_number: 'P-1', cf_claim_number: null },
+    });
     expect(result).toBe('updated');
-    expect(puts()).toEqual([{ status: 8, custom_fields: { cf_policy_number: 'P-1' } }]);
+    expect(puts()).toEqual([{ status: 8, type: 'Claim Submission', custom_fields: { cf_policy_number: 'P-1' } }]);
   });
 
   it('sends no PUT when the ticket already shows it', async () => {
-    fakeFreshdesk({ id: 4, status: 8, custom_fields: { cf_claim_amount: 20000 } });
-    expect(await updateTicket(4, { status: 'Member Verify', fields: { cf_claim_amount: 20000 } })).toBe('unchanged');
+    fakeFreshdesk({ id: 4, status: 8, type: 'Claim Submission', custom_fields: { cf_claim_amount: 20000 } });
+    expect(await updateTicket(4, { status: 'JD1-Pending Doc', type: 'Claim Submission', fields: { cf_claim_amount: 20000 } })).toBe('unchanged');
     expect(puts()).toEqual([]);
   });
 
-  it('fails on a status name the account does not have', async () => {
+  it('still sends the type and fields, then fails, on a status name the account does not have', async () => {
     fakeFreshdesk({ id: 4, status: 2, custom_fields: {} });
-    await expect(updateTicket(4, { status: 'Claim Submit' })).rejects.toThrow('no ticket status named "Claim Submit"');
+    await expect(updateTicket(4, { status: 'JD3-Approved', type: 'Claim Submission', fields: { cf_claim_number: 'CL-9' } }))
+      .rejects.toThrow('no ticket status named "JD3-Approved"');
+    expect(puts()).toEqual([{ type: 'Claim Submission', custom_fields: { cf_claim_number: 'CL-9' } }]);
   });
 });
