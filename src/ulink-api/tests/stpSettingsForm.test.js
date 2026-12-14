@@ -39,7 +39,7 @@ describe('validateStpForm', () => {
     const { errors } = validateStpForm({
       rules: [{ id: 'r1', stpAllowed: true, amountLimit: null }, { id: 'r2', stpAllowed: false, amountLimit: -5 }, { id: 'nope', stpAllowed: true, amountLimit: 1 }],
       blockedDiagnoses: [{ codePrefix: 'C50' }, { codePrefix: 'c50' }, { codePrefix: '9X' }],
-      switches: { somethingElse: true, holdUnsureMissingDocsEmail: 'yes' },
+      switches: { somethingElse: true, stpBlockOnReviewPoints: 'yes' },
     }, rules);
     expect(errors).toEqual([
       'Email · OP: set a max amount to allow STP.',
@@ -48,14 +48,14 @@ describe('validateStpForm', () => {
       'C50 is on the list twice.',
       '"9X" is not an ICD-10 code or the start of one (e.g. C or C50).',
       'Unknown switch somethingElse.',
-      'holdUnsureMissingDocsEmail must be on or off.',
+      'stpBlockOnReviewPoints must be on or off.',
     ]);
   });
   // SYSTEM_4 phase A: the source switches and the missing-documents switch are on/off; the threshold is a share 0–1.
   it('checks each setting by its own type', () => {
-    const ok = validateStpForm({ switches: { emailCasesEnabled: false, apiSendMissingDocumentsEmail: false, aiConfidenceThreshold: 0.7 } }, rules);
+    const ok = validateStpForm({ switches: { emailCasesEnabled: false, stpBlockOnReviewPoints: false, aiConfidenceThreshold: 0.7 } }, rules);
     expect(ok.errors).toEqual([]);
-    expect(ok.form.switches).toEqual({ emailCasesEnabled: false, apiSendMissingDocumentsEmail: false, aiConfidenceThreshold: 0.7 });
+    expect(ok.form.switches).toEqual({ emailCasesEnabled: false, stpBlockOnReviewPoints: false, aiConfidenceThreshold: 0.7 });
 
     const { errors } = validateStpForm({ switches: { apiCasesEnabled: 0, aiConfidenceThreshold: 70 } }, rules);
     expect(errors).toEqual(['apiCasesEnabled must be on or off.', 'aiConfidenceThreshold must be a percentage from 0 to 100.']);
@@ -112,12 +112,12 @@ describe('saveStpSettings', () => {
     StpRule.findAll.mockResolvedValue(rules);
     const stored = { codePrefix: 'R69', note: null, destroy: jest.fn() };
     StpBlockedDiagnosis.findAll.mockResolvedValue([stored]);
-    await saveStpSettings(req({ switches: { apiSendMissingDocumentsEmail: false } }), res());
+    await saveStpSettings(req({ switches: { stpBlockOnReviewPoints: false } }), res());
     expect(stored.destroy).not.toHaveBeenCalled();
-    expect(Setting.upsert).toHaveBeenCalledWith({ key: 'apiSendMissingDocumentsEmail', value: false, updatedBy: 'admin' }, { transaction: 'tx' });
+    expect(Setting.upsert).toHaveBeenCalledWith({ key: 'stpBlockOnReviewPoints', value: false, updatedBy: 'admin' }, { transaction: 'tx' });
 
     // null means left out too; a value that is not a list is refused, never read as an empty list.
-    await saveStpSettings(req({ blockedDiagnoses: null, switches: { apiSendMissingDocumentsEmail: false } }), res());
+    await saveStpSettings(req({ blockedDiagnoses: null, switches: { stpBlockOnReviewPoints: false } }), res());
     expect(stored.destroy).not.toHaveBeenCalled();
     const r = res();
     await saveStpSettings(req({ blockedDiagnoses: 'C50', switches: {} }), r);

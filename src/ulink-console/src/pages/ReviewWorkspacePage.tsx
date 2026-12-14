@@ -224,6 +224,10 @@ export function ReviewWorkspacePage() {
             <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ulink-teal/30 bg-ulink-teal/5 px-4 py-3 text-sm text-slate-800">
               <span>{saved}</span>
               <div className="flex gap-2">
+                {/* Checked again and the request waits (owner, 2026-12-14): it is sent from the case page, under its draft. */}
+                {!caseRecord.reviewPendingAt && (caseRecord.currentStatus.endsWith('DOCUMENTS_REVIEW') || caseRecord.currentStatus === 'API_REQUEST_REVIEW') && (
+                  <Button onClick={() => navigate(`/cases/${id}`)}>Send the request on the case page</Button>
+                )}
                 <Button disabled={moving} onClick={nextCase}>Next case</Button>
                 <Button variant="ghost" onClick={() => setSaved(null)}>Stay on this case</Button>
               </div>

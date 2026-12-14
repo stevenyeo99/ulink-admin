@@ -3,7 +3,7 @@ jest.mock('../config', () => ({ freshdesk: { domain: 'x.freshdesk.com', apiKey: 
 const config = require('../config');
 jest.mock('../db/models', () => ({ EmailMessage: { findAll: jest.fn(async () => []) } }));
 const { EmailMessage } = require('../db/models');
-const { fetchNewSubmissions, sendReply } = require('../channels/freshdeskChannel');
+const { fetchNewSubmissions, sendReply, saveDraft } = require('../channels/freshdeskChannel');
 
 const realFetch = global.fetch;
 afterEach(() => { global.fetch = realFetch; EmailMessage.findAll.mockImplementation(async () => []); });
@@ -156,9 +156,19 @@ describe('sendReply', () => {
     expect(await files[0].text()).toBe('pdf');
   });
 
+  it('puts an internal notice on the ticket as a private note, and emails nobody', async () => {
+    global.fetch = freshdeskWith(58);
+    expect(await sendReply(ticketSide, { to: 'ops@x.com', cc: 'lead@x.com', bodyText: 'Member <check>', internal: true })).toEqual({ messageId: 'fd-conv:58' });
+
+    expect(fetch.mock.calls).toHaveLength(1); // no requester read, no reply, no forward
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe('https://x.freshdesk.com/api/v2/tickets/4/notes');
+    expect(JSON.parse(init.body)).toEqual({ body: 'Member &lt;check&gt;', private: true });
+  });
+
   it('forwards the ticket to anyone other than the requester, and never replies to the member with it', async () => {
     global.fetch = freshdeskWith(57);
-    // email-sender internal notice: to = ops, from = member
+    // an email to someone who is not the member: to = ops, from = member
     expect(await sendReply(ticketSide, { to: 'ops@x.com', cc: 'lead@x.com', bodyText: 'Docs incomplete' })).toEqual({ messageId: 'fd-conv:57' });
     // api-email-sender internal email: no from at all
     await sendReply({ messageId: 'fd-conv:1', references: 'fd-ticket:4' }, { to: 'ops@x.com', bodyText: 'x' });
@@ -227,4 +237,30 @@ it("a new ticket left for another read (replies-only) is not counted as stored, 
     { externalId: 'ticket:4', ok: true, skipped: 'not a reply to an API case', leaveUnseen: true },
   ]);
   expect(fetch.mock.calls.some(([url]) => url.includes('/conversations'))).toBe(false);
+});
+
+// A request to the member that waits for a person (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md Phase 3): a draft,
+// never an email. An API case with no ticket gets a new outbound ticket at JD1-Pending Doc, then the draft as a note.
+describe('saveDraft', () => {
+  const draft = { to: 'member@example.com', subject: 'Claim 2604050015 (Ref: AYA-CL-1)', bodyText: 'Please send <A>' };
+  const freshdesk = () => jest.fn(async (url) => {
+    if (url.includes('/ticket_fields')) return reply([{ choices: { 2: ['Open'], 21: ['JD1-Pending Doc'] } }]);
+    if (url.endsWith('/tickets')) return reply({ id: 77 });
+    return reply({ id: 90 }); // the note
+  });
+
+  it('no ticket yet: a new outbound ticket at JD1-Pending Doc, then the draft as a private note', async () => {
+    global.fetch = freshdesk();
+    expect(await saveDraft({ messageId: null }, draft)).toEqual({ messageId: 'fd-ticket:77' });
+    const posts = fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(posts.map(([url]) => url)).toEqual(['https://x.freshdesk.com/api/v2/tickets', 'https://x.freshdesk.com/api/v2/tickets/77/notes']);
+    expect(JSON.parse(posts[0][1].body)).toMatchObject({ email: 'member@example.com', subject: draft.subject, status: 21, type: 'Claim Submission', source: 10, email_config_id: 39 });
+    expect(JSON.parse(posts[1][1].body)).toEqual({ body: 'Please send &lt;A&gt;', private: true });
+  });
+
+  it('the case has a ticket: only the note, on that ticket', async () => {
+    global.fetch = freshdesk();
+    expect(await saveDraft({ messageId: 'fd-conv:9', references: 'fd-ticket:4' }, draft)).toEqual({ messageId: 'fd-conv:90' });
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://x.freshdesk.com/api/v2/tickets/4/notes']);
+  });
 });

@@ -2,7 +2,7 @@ const config = require('../../config');
 const { runApiJob } = require('../api-pipeline/runApiJob');
 const { checkCase, missingDocumentItems } = require('../document-checking/service');
 const { getSettings } = require('../settings/settings');
-const { unsureDocumentPoints, unsurePassedPoints, amountOnly } = require('../document-checking/holdForReview');
+const { heldDocumentPoints, unsurePassedPoints, amountOnly } = require('../document-checking/holdForReview');
 const { correctionHold, askCovers, requestsReleased } = require('../ai-feedback/corrections');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
 const { caseBasics } = require('../assessment-summary/journey');
@@ -86,12 +86,12 @@ async function processCase({ caseRecord, input }) {
     };
   }
 
-  // Switch "hold the missing-documents email when the AI is unsure" (settings): the case waits for a
-  // person (API_DOCUMENTS_REVIEW) instead of going on to a suspended revision; the customer email is kept
-  // aside (heldEmail) and sent only if the person confirms (POST /api/cases/:id/release-missing-documents).
-  // After a person corrected items (SYSTEM_4 E4-12): held for them whatever the switch — they send the request.
+  // Every request for missing documents waits for a person (owner, 2026-12-14): the case waits (API_DOCUMENTS_REVIEW)
+  // instead of going on to a suspended revision; the customer email is kept aside (heldEmail) and sent only when the
+  // person releases it (POST /api/cases/:id/release-missing-documents). Only a person's own decision (Ask the customer
+  // covering every finding) goes out at once. After a person corrected items (SYSTEM_4 E4-12), that is said too.
   const unsure = askCovers(result, extractedFields) ? [] : [
-    ...(result.passed ? [] : unsureDocumentPoints(result, (await getSettings()).holdUnsureMissingDocsEmail)),
+    ...heldDocumentPoints(result),
     ...correctionHold(result, extractedFields),
   ];
   if (unsure.length) {
@@ -107,7 +107,7 @@ async function processCase({ caseRecord, input }) {
         checkedAt: new Date().toISOString(),
         heldEmail: emailFor(result),
         preparationPreview: await preparationPreview(caseRecord, input, extractedFields, recognizedType, result),
-        email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: caseRecord.id, claimNo: caseRecord.claimNo, issues: result.issues, held: unsure, contactCustomer: !(await getSettings()).apiSendMissingDocumentsEmail, assessment }, dedupeKey: `held|${issuesKey}` },
+        email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: caseRecord.id, claimNo: caseRecord.claimNo, issues: result.issues, held: unsure, assessment }, dedupeKey: `held|${issuesKey}` },
       },
       nextStatus: 'API_DOCUMENTS_REVIEW',
       message: `Documents incomplete: ${result.issues.join('; ')} — customer email held for a person: ${unsure.join('; ')}`,

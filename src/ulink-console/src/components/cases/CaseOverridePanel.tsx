@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { AlertTriangle } from 'lucide-react';
 import { overrideCase, releaseMissingDocuments } from '../../api/casesApi';
-import { getStpSettings } from '../../api/stpSettingsApi';
 import { Button } from '../common/Button';
 import { reasonProblem } from '../../lib/correctionDraft';
 import type { AssessmentSummary, CaseDetail, CaseOverrideInfo } from '../../types/case';
@@ -26,8 +25,8 @@ export function CaseOverridePanel({
   caseRecord: CaseDetail;
   override: CaseOverrideInfo;
   summary: AssessmentSummary;
-  /** The "documents are missing — continue" block. Off on the review page (owner, 2026-11-16): there each finding is
-   * decided in place (Ask the customer / Mark OK / Revise), so the block was a second path to the same decision. */
+  /** The "send the request to the customer" block: on the case page only (owner, 2026-12-14). The review page decides
+   * the findings and "Review and save" checks the case again; the list to send is known only after that check. */
   heldActions?: boolean;
   /** Starts closed (review page, owner 2026-11-16): the per-finding decisions are the main path there. */
   closed?: boolean;
@@ -46,6 +45,15 @@ export function CaseOverridePanel({
     },
   });
 
+  // A request to the customer alone waits for a person (API_REQUEST_REVIEW, owner 2026-12-14): send it is the one action.
+  if (caseRecord.currentStatus === 'API_REQUEST_REVIEW') {
+    return heldActions && (
+      <section className="mb-6 rounded-xl2 border border-ulink-orange/25 bg-white/80 p-5 shadow-glass backdrop-blur-xl">
+        <HeldEmailActions caseRecord={caseRecord} onSaved={onSaved} />
+      </section>
+    );
+  }
+
   if (!override.allowed) {
     // An overridable status that is blocked for a reason (e.g. member not in IAS) — say why.
     return override.reason ? (
@@ -57,7 +65,7 @@ export function CaseOverridePanel({
   }
 
   const isMemberCheck = caseRecord.currentStatus.endsWith('MEMBER_REVIEW_REQUIRED');
-  // Held by the switch "hold the missing-documents email when the AI is unsure": the customer hasn't been emailed.
+  // Every request to the customer waits for a person (owner, 2026-12-14): the customer hasn't been emailed.
   const isHeld = caseRecord.currentStatus.endsWith('DOCUMENTS_REVIEW');
   // Passed, but the AI was unsure (SYSTEM_4 E4-09): the person confirms what the AI read, rather than overriding it.
   const isUnsurePass = caseRecord.currentStatus.endsWith('DOCUMENTS_UNSURE');
@@ -183,36 +191,34 @@ export function CaseOverridePanel({
 }
 
 /**
- * The customer has NOT been asked yet: the document check waits for a person — the AI was unsure a document is missing,
- * or a person corrected items on the case (documentsHeldFor says which). If the documents really are missing, this
- * continues with the request the check prepared: emailed to the customer, or, with the API customer email off, left to
- * ULINK. If the documents are fine, the override below is the other choice.
+ * The customer has NOT been asked yet: every request to the customer for documents waits for a person (owner,
+ * 2026-12-14). At a document check (DOCUMENTS_REVIEW), documentsHeldFor says why; if the documents really are missing,
+ * this sends the request the check prepared, and if they are fine, the override below is the other choice. An API
+ * request alone (API_REQUEST_REVIEW: no documents, or a reminder) has only this action.
  */
 function HeldEmailActions({ caseRecord, onSaved }: { caseRecord: CaseDetail; onSaved?: (message: string) => void }) {
   const caseId = caseRecord.id;
   const queryClient = useQueryClient();
-  const { data: settings } = useQuery({ queryKey: ['stp-settings'], queryFn: getStpSettings, staleTime: 60_000 });
-  const ulinkEmails = caseRecord.source === 'API' && settings?.switches.apiSendMissingDocumentsEmail === false;
-  const heldFor = caseRecord.documentsHeldFor ?? [];
-  const missing = caseRecord.documentCheckResult?.issues ?? [];
+  const requestOnly = caseRecord.currentStatus === 'API_REQUEST_REVIEW';
+  const heldFor = (requestOnly ? caseRecord.heldRequest?.heldFor : caseRecord.documentsHeldFor) ?? [];
+  const missing = (requestOnly ? caseRecord.heldRequest?.issues : caseRecord.documentCheckResult?.issues) ?? [];
   const [comment, setComment] = useState('');
   const release = useMutation({
     mutationFn: () => releaseMissingDocuments(caseId, comment.trim()),
     onSuccess: () => {
-      onSaved?.('Saved. The case continues as documents missing on the next pipeline run.');
+      onSaved?.('Saved. The request goes to the customer on the next pipeline run.');
       for (const key of ['case', 'cases', 'review-queue', 'cases-overview']) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
   return (
     <div className="mb-5 rounded-lg border border-ulink-orange/30 bg-ulink-orange/5 p-4">
-      <h2 className="text-sm font-semibold text-slate-800">Check before the customer is asked for documents</h2>
+      <h2 className="text-sm font-semibold text-slate-800">Check before the customer is asked{requestOnly ? '' : ' for documents'}</h2>
       <p className="mt-1 text-sm text-slate-600">
-        The case waits for you: {heldFor.length ? heldFor.join('; ') : "the AI wasn't sure some documents are missing"}. The customer has not been asked yet.
+        The case waits for you: {heldFor.length ? heldFor.join('; ') : 'documents are missing'}. The customer has not been asked yet.
       </p>
       {missing.length > 0 && <p className="mt-1 text-sm text-slate-700">Missing: {missing.join('; ')}.</p>}
       <p className="mb-3 mt-1 text-sm text-slate-600">
-        Look at the documents: if they really are missing, continue{ulinkEmails ? '' : ' and send the request'}; if they are fine, override the check below.
-        {ulinkEmails && ' The customer email is off: ULINK emails the customer (the draft is on the case page).'}
+        {requestOnly ? 'Read the request, then send it to the customer.' : 'Look at the documents: if they really are missing, send the request; if they are fine, override the check instead.'}
       </p>
       <label className="mb-3 block">
         <span className="mb-1 block text-sm font-medium text-slate-700">What did you check?</span>
@@ -225,7 +231,7 @@ function HeldEmailActions({ caseRecord, onSaved }: { caseRecord: CaseDetail; onS
         />
       </label>
       <Button onClick={() => release.mutate()} disabled={release.isPending || comment.trim().length < 3}>
-        {release.isPending ? 'Saving…' : ulinkEmails ? 'Documents are missing — continue (ULINK emails the customer)' : 'Documents are missing — send the request to the customer'}
+        {release.isPending ? 'Saving…' : requestOnly ? 'Send the request to the customer' : 'Documents are missing — send the request to the customer'}
       </Button>
       {release.isError && <p className="mt-2 text-sm text-red-600">{(release.error as Error).message}</p>}
     </div>

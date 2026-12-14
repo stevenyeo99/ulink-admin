@@ -6,7 +6,7 @@ jest.mock('../db/models', () => ({ Setting: { findAll: jest.fn(async () => []) }
 const { Setting } = require('../db/models');
 const { getSettings, lastReadSettings, DEFAULTS } = require('../modules/settings/settings');
 const { buildAssessmentSummary, isLowConfidence } = require('../modules/assessment-summary/summary');
-const { unsureDocumentPoints } = require('../modules/document-checking/holdForReview');
+const { heldDocumentPoints } = require('../modules/document-checking/holdForReview');
 
 const withThreshold = async (value) => {
   Setting.findAll.mockResolvedValueOnce(value == null ? [] : [{ key: 'aiConfidenceThreshold', value }]);
@@ -27,11 +27,11 @@ it('follows the saved setting once read', async () => {
   await withThreshold(null);
 });
 
-it('makes a failed checklist item at the threshold an unsure point (the held-email check)', async () => {
+it('holds a failed check for a person whatever the confidence (owner, 2026-12-14)', async () => {
   await withThreshold(null);
-  const result = (confidence) => ({ checklist: [{ code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false, confidence }] });
-  expect(unsureDocumentPoints(result(0.7))).toEqual(['Not met: Medical report present']);
-  expect(unsureDocumentPoints(result(0.71))).toEqual([]);
+  const result = (confidence) => ({ passed: false, checklist: [{ code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false, confidence }] });
+  expect(heldDocumentPoints(result(0.7))).toEqual(['Not met: Medical report present']);
+  expect(heldDocumentPoints(result(0.71))).toEqual(['Not met: Medical report present']);
 });
 
 it('turns a passed AI result at the threshold into a review point', async () => {

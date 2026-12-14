@@ -1,13 +1,13 @@
 // Human-in-the-loop switches (2026-09-29), both off by default:
 // #1 stpBlockOnReviewPoints — a claim with an open review point never goes STP;
-// #2 holdUnsureMissingDocsEmail — when the AI is unsure a document is missing, the customer's email
-//    waits for a person (send it, or override the check).
+// #2 every request to the customer for documents waits for a person (owner, 2026-12-14; was the switch
+//    holdUnsureMissingDocsEmail, only when the AI was unsure): send it, or override the check.
 
 jest.mock('../db/models', () => ({
   CaseRequest: { findAll: jest.fn(async () => []), update: jest.fn(async () => [0]) }, // reviewer's own lines (SYSTEM_4 E4-28): none
   sequelize: { transaction: (fn) => fn('tx') },
   Case: { update: jest.fn().mockResolvedValue([1]), findAll: jest.fn() },
-  CaseEvent: { create: jest.fn(), findAll: jest.fn().mockResolvedValue([]) },
+  CaseEvent: { create: jest.fn(), findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn().mockResolvedValue(null) },
   Setting: { findAll: jest.fn(), upsert: jest.fn() },
   StpRule: { findAll: jest.fn() },
   StpBlockedDiagnosis: { findAll: jest.fn() },
@@ -19,14 +19,13 @@ jest.mock('../modules/shared/emailTaskQueue', () => ({ queueDedupedTask: jest.fn
 const { Case, Setting } = require('../db/models');
 const { queueDedupedTask } = require('../modules/shared/emailTaskQueue');
 const { evaluateStp } = require('../modules/ias-claim-preparation/stpEligibility');
-const { unsureDocumentPoints } = require('../modules/document-checking/holdForReview');
+const { heldDocumentPoints } = require('../modules/document-checking/holdForReview');
 const { evaluateDocumentChecks } = require('../modules/document-checking/checklist');
 const { setSettings } = require('../modules/settings/settings');
 const documentChecking = require('../modules/document-checking/service');
 const { render } = require('../modules/email-sender/templates');
 
-const switches = (on) => Setting.findAll.mockResolvedValue(on ? [{ key: 'holdUnsureMissingDocsEmail', value: true }] : []);
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); Setting.findAll.mockResolvedValue([]); });
 
 describe('#1 open review point blocks STP', () => {
   const config = { rules: [{ caseSource: 'EMAIL', benefitType: 'OP', currency: 'MMK', stpAllowed: true, amountLimit: '50000' }], blockedDiagnoses: [] };
@@ -43,40 +42,20 @@ describe('#1 open review point blocks STP', () => {
   });
 });
 
-describe('#2 what counts as "the AI is unsure a document is missing"', () => {
-  it('a document it could not read, or a missing finding at or below the threshold — not a plainly missing item', () => {
-    expect(unsureDocumentPoints({ checklist: [
-      { code: 'INCOMPLETE_MEDICAL_REPORT', label: 'Medical report legible', passed: false },
-      { code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false, confidence: 0.3 },
-      { code: 'MISSING_BANK_INFO', label: 'Bank information', passed: false },
+describe('#2 why a failed check waits for a person', () => {
+  it('every finding of a failed check, sure or unsure; an information line is no finding', () => {
+    expect(heldDocumentPoints({ passed: false, details: [{ code: 'NO_MEDICAL_REPORT' }, { code: 'MISSING_BANK_INFO' }, { code: 'INVOICE_DATE_INCONSISTENT' }], checklist: [
       { code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false, confidence: 0.9 },
-      { code: 'UNCLEAR_VOUCHER', label: 'Voucher readable', passed: true },
-    ] })).toEqual(['Not met: Medical report legible', 'Not met: Medical report present']);
-  });
-
-  it('exactly 0.5 confidence, and any date mismatch, is unsure (2026-10-01, cases 04759562 / 42214c2a)', () => {
-    expect(unsureDocumentPoints({ checklist: [
-      { code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false, confidence: 0.5 },
+      { code: 'MISSING_BANK_INFO', label: 'Bank information', passed: false },
       { code: 'INVOICE_DATE_INCONSISTENT', label: 'Invoice date(s) are inconsistent with medical record date', passed: false, confidence: 1 },
-      { code: 'TREATMENT_DATE_INCONSISTENT', label: 'Treatment date is inconsistent with medical record date', passed: false, confidence: null },
-      { code: 'INVOICE_DATE_INCONSISTENT', label: 'Invoice date(s) are consistent with medical record date', passed: true, confidence: 1 },
-    ] })).toEqual([
-      'Not met: Medical report present',
-      'Invoice date(s) are inconsistent with medical record date',
-      'Treatment date is inconsistent with medical record date',
-    ]);
+      { code: 'VITAMIN_OR_SUPPLEMENT', label: 'Vitamins / supplements found on the vouchers', passed: false },
+      { code: 'UNCLEAR_VOUCHER', label: 'Voucher readable', passed: true },
+    ] })).toEqual(['Not met: Medical report present', 'Not met: Bank information', 'Invoice date(s) are inconsistent with medical record date']);
   });
 
-  // Owner 2026-11-12 (UAT AYA-CL-26034500): the amount check always waits for a person, switch on or off.
-  it('an amount mismatch is held even with the switch off; the other findings only with it on', () => {
-    const checklist = [
-      { code: 'VOUCHER_AMOUNT_MISMATCH', label: 'Voucher amount', passed: false, confidence: 0.99 },
-      { code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false, confidence: 0.3 },
-    ];
-    expect(unsureDocumentPoints({ checklist }, false)).toEqual(['Not met: Voucher amount']);
-    expect(unsureDocumentPoints({ checklist: [{ ...checklist[0], confidence: 0.9485436893203884 }] }, false)).toEqual(['Not met: Voucher amount']);
-    expect(unsureDocumentPoints({ checklist: [{ ...checklist[0], confidence: '0.4' }] }, false)).toEqual(['Not met: Voucher amount']);
-    expect(unsureDocumentPoints({ checklist }, true)).toHaveLength(2);
+  it('a passed check holds nothing; a failed one with no failed line still holds', () => {
+    expect(heldDocumentPoints({ passed: true, checklist: [{ code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false }] })).toEqual([]);
+    expect(heldDocumentPoints({ passed: false, issues: ['No medical report'], checklist: [] })).toEqual(['Documents are missing']);
   });
 
   it('the vouchers net of a refund slip: 102,950 - 5,250 = 97,700, and the refund fails the check', () => {
@@ -90,33 +69,28 @@ describe('#2 what counts as "the AI is unsure a document is missing"', () => {
 });
 
 describe('#2 email case: holding the customer email', () => {
-  const result = (unsure) => ({
+  const result = (confidence) => ({
     passed: false,
     issues: ['No medical report'],
-    details: [],
-    checklist: [{ code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false, confidence: unsure ? 0.3 : 0.95 }],
+    details: [{ code: 'NO_MEDICAL_REPORT' }],
+    checklist: [{ code: 'NO_MEDICAL_REPORT', label: 'Medical report present', passed: false, confidence }],
   });
   const caseRecord = { id: 'case-1', currentStatus: 'READY_FOR_DOCUMENT_CHECKING', createdAt: '2026-09-29T01:00:00Z' };
-  const persist = (unsure) => documentChecking.persistOutcome(caseRecord, { outcome: 'INCOMPLETE', result: result(unsure) });
+  const persist = (confidence) => documentChecking.persistOutcome(caseRecord, { outcome: 'INCOMPLETE', result: result(confidence) });
   const taskTypes = () => queueDedupedTask.mock.calls.map(([, t]) => t.taskType);
 
-  it('switch on + AI unsure: no customer email, case waits for a person, team told what to check', async () => {
-    switches(true);
-    await persist(true);
-    expect(Case.update.mock.calls[0][0]).toMatchObject({ currentStatus: 'DOCUMENTS_REVIEW' });
-    expect(taskTypes()).toEqual(['DOCUMENTS_INCOMPLETE']);
-    expect(queueDedupedTask.mock.calls[0][1].payload.held).toEqual(['Not met: Medical report present']);
+  it('sure or unsure: no customer email, the case waits for a person, the team is told what to check', async () => {
+    for (const confidence of [0.3, 0.95]) {
+      jest.clearAllMocks();
+      await persist(confidence);
+      expect(Case.update.mock.calls[0][0]).toMatchObject({ currentStatus: 'DOCUMENTS_REVIEW' });
+      expect(taskTypes()).toEqual(['DOCUMENTS_INCOMPLETE']);
+      expect(queueDedupedTask.mock.calls[0][1].payload.held).toEqual(['Not met: Medical report present']);
+    }
   });
 
-  it('switch on + AI sure, or switch off: the customer is emailed as before', async () => {
-    switches(true);
-    await persist(false);
-    expect(Case.update.mock.calls[0][0]).toMatchObject({ currentStatus: 'INCOMPLETE' });
-    expect(taskTypes()).toEqual(['MISSING_DOCUMENTS', 'DOCUMENTS_INCOMPLETE']);
-
-    jest.clearAllMocks();
-    switches(false);
-    await persist(true);
+  it('a person asked the customer for every finding (Ask the customer): the request goes out at once', async () => {
+    await documentChecking.persistOutcome({ ...caseRecord, extractedFields: { askCustomer: { codes: ['NO_MEDICAL_REPORT'] } } }, { outcome: 'INCOMPLETE', result: result(0.95) });
     expect(Case.update.mock.calls[0][0]).toMatchObject({ currentStatus: 'INCOMPLETE' });
     expect(taskTypes()).toEqual(['MISSING_DOCUMENTS', 'DOCUMENTS_INCOMPLETE']);
   });
@@ -128,6 +102,14 @@ describe('#2 email case: holding the customer email', () => {
     expect(require('../db/models').CaseEvent.create.mock.calls[0][0].message).toBe('Missing-documents email sent to the customer by Ops (ops1) after review — comment: Checked page 3');
     expect(Case.update).toHaveBeenCalledWith({ currentStatus: 'INCOMPLETE' }, expect.objectContaining({ where: { id: 'case-1', currentStatus: 'DOCUMENTS_REVIEW' } }));
     expect(taskTypes()).toEqual(['MISSING_DOCUMENTS']);
+    // The list keeps its own key, so the same list is not sent twice.
+    expect(queueDedupedTask.mock.calls[0][1].dedupeKey).toBe('No medical report');
+
+    // A held reminder repeats the list already sent: its release gets its own key, so it goes out.
+    jest.clearAllMocks();
+    require('../db/models').CaseEvent.findOne.mockResolvedValueOnce({ id: 'ev-7', reasonCode: 'REMINDER_HELD' });
+    await documentChecking.releaseMissingDocumentsEmail(held, 'Ops (ops1)');
+    expect(queueDedupedTask.mock.calls[0][1].dedupeKey).toBe('reminder:ev-7');
 
     Case.update.mockResolvedValueOnce([0]); // moved meanwhile
     expect(await documentChecking.releaseMissingDocumentsEmail(held, 'Ops (ops1)')).toBe(false);
@@ -138,11 +120,12 @@ it('the team email says the customer has not been emailed and what to check', ()
   const email = render('DOCUMENTS_INCOMPLETE', { caseId: 'c1', issues: ['No medical report'], held: ['Not met: Medical report present'] });
   expect(email.subject).toBe('(ULINK AI) Check before the customer is asked — Case c1 — 1 missing');
   expect(email.bodyText).toContain('ACTION NEEDED — the customer has NOT been asked yet. The case waits for you: Not met: Medical report present.');
-  expect(email.bodyText).toContain('If they are missing, send the customer the request below.');
-  // API customer email off: ULINK emails the customer.
-  const off = render('DOCUMENTS_INCOMPLETE', { caseId: 'c1', claimNo: '2610080002', issues: ['No medical report'], held: ['a person corrected items on this case and sends the request'], contactCustomer: true });
-  expect(off.subject).toBe('(ULINK AI) Check before the customer is asked — Claim 2610080002 — 1 missing');
-  expect(off.bodyText).toContain('If they are missing, continue on the case page; ULINK emails the customer (the customer email is off).');
+  expect(email.bodyText).toContain('If the documents are missing, send the customer the draft below from the case page.');
+  // The draft is in the notice (on Freshdesk: a private note on the ticket), so the team reads what the customer gets.
+  expect(email.bodyText).toContain('Draft to the customer (sent when you release it):');
+  expect(email.bodyText).toContain('1. No medical report');
+  // Not held: the customer was asked, no draft.
+  expect(render('DOCUMENTS_INCOMPLETE', { caseId: 'c1', issues: ['No medical report'] }).bodyText).not.toContain('Draft to the customer');
 });
 
 it('switches accept only known keys and true/false, saved with the rest of the form', async () => {

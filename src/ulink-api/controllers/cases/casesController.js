@@ -3,7 +3,7 @@ const { sequelize, Case, CaseEvent, CaseDocument, ApiCaseStep, EmailThread, Emai
 const { buildTimeline } = require('../../modules/case-timeline/timeline');
 const { OVERRIDE_TARGETS, OVERRIDE_AREAS, OVERRIDE_FINDINGS, findingsFor, overrideCheck, overridesFromEvents } = require('../../modules/case-override/override');
 const { todayInIasTimezone } = require('../../modules/shared/iasDates');
-const { apiCaseView } = require('../../modules/api-pipeline/caseView');
+const { apiCaseView, HOLDS_REQUEST } = require('../../modules/api-pipeline/caseView');
 const { buildAssessmentSummary } = require('../../modules/assessment-summary/summary');
 const { nextAction } = require('../../modules/assessment-summary/nextAction');
 const { queueEntry, REASON_ORDER } = require('../../modules/review-queue/queue');
@@ -709,11 +709,12 @@ async function retryCase(req, res) {
 }
 
 /**
- * POST /api/cases/:id/release-missing-documents — a held case (switch "hold the missing-documents email
- * when the AI is unsure"): a person checked the documents and they really are missing, so the customer
- * gets the request the document check prepared. Email case: → INCOMPLETE. API case: → API_INCOMPLETE
- * (then the usual suspended revision in IAS); the email goes out through api-email-sender as a
- * case-review step. The other choice — the documents are fine — is the normal override.
+ * POST /api/cases/:id/release-missing-documents — every request to the customer for documents waits for a person
+ * (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md): the person read it, and the customer gets it now. Email case
+ * (DOCUMENTS_REVIEW): → INCOMPLETE. API case at API_DOCUMENTS_REVIEW: → API_INCOMPLETE (then the usual suspended
+ * revision in IAS); at API_REQUEST_REVIEW: back to the status it waited at (the holding step's releaseTo). The email
+ * goes out through api-email-sender as a case-review step. The other choice at a document check — the documents
+ * are fine — is the normal override.
  */
 async function releaseMissingDocuments(req, res) {
   const comment = requiredComment(req, res, 'the documents really are missing');
@@ -733,27 +734,28 @@ async function releaseMissingDocuments(req, res) {
     return res.json({ caseId: caseRecord.id, currentStatus: 'INCOMPLETE' });
   }
 
-  if (caseRecord.currentStatus !== 'API_DOCUMENTS_REVIEW') return notHeld();
-  // Switch "API cases: email the customer about missing documents" off: api-email-sender does not send it; ULINK does.
-  const { apiSendMissingDocumentsEmail } = await getSettings();
-  const released = apiSendMissingDocumentsEmail
-    ? `Missing-documents email sent to the customer by ${operator} after review`
-    : `Continued as documents missing by ${operator} after review; ULINK emails the customer (the customer email is off)`;
-  const check = await ApiCaseStep.findOne({ where: { caseId: caseRecord.id, job: 'api-document-checking', status: 'DONE' }, order: [['createdAt', 'DESC']] });
-  const heldEmail = check?.output?.heldEmail;
+  // A held request (owner, 2026-12-14): the document check's (API_DOCUMENTS_REVIEW, then the suspended revision), or a
+  // request to the customer alone (API_REQUEST_REVIEW: no documents, or a reminder; back to where the case waited).
+  if (!['API_DOCUMENTS_REVIEW', 'API_REQUEST_REVIEW'].includes(caseRecord.currentStatus)) return notHeld();
+  const released = `Missing-documents email sent to the customer by ${operator} after review`;
+  // The newest step that holds one: a later reply with nothing new saves a step with no heldEmail.
+  const holder = await ApiCaseStep.findOne({ where: { caseId: caseRecord.id, job: HOLDS_REQUEST, status: 'DONE', [Op.and]: [literal("output ? 'heldEmail'")] }, order: [['createdAt', 'DESC']] });
+  const heldEmail = holder?.output?.heldEmail;
   if (!heldEmail) return res.status(409).json({ error: { message: 'No held email found for this case.', status: 409 } });
+  const from = caseRecord.currentStatus;
+  const to = holder.output.releaseTo || 'API_INCOMPLETE';
   const now = new Date();
   const moved = await sequelize.transaction(async (transaction) => {
-    const [count] = await Case.update({ currentStatus: 'API_INCOMPLETE', ...markFor(caseRecord, operator) }, { where: { id: caseRecord.id, currentStatus: 'API_DOCUMENTS_REVIEW' }, transaction });
+    const [count] = await Case.update({ currentStatus: to, ...markFor(caseRecord, operator) }, { where: { id: caseRecord.id, currentStatus: from }, transaction });
     if (count !== 1) return false;
-    await CaseEvent.create({ caseId: caseRecord.id, blockName: BLOCK_NAME, prevStatus: 'API_DOCUMENTS_REVIEW', newStatus: 'API_INCOMPLETE', reasonCode: 'MISSING_DOCUMENTS_RELEASED', message: `${released} — comment: ${comment}` }, { transaction });
+    await CaseEvent.create({ caseId: caseRecord.id, blockName: BLOCK_NAME, prevStatus: from, newStatus: to, reasonCode: 'MISSING_DOCUMENTS_RELEASED', message: `${released} — comment: ${comment}` }, { transaction });
     await ApiCaseStep.create({ caseId: caseRecord.id, job: 'case-review', status: 'DONE', input: { username: req.user.username, action: 'release-missing-documents', comment }, output: { email: heldEmail }, startedAt: now, finishedAt: now }, { transaction });
     return true;
   });
   if (!moved) return res.status(409).json({ error: { message: 'The case changed while you were reviewing it. Reload the page and check again.', status: 409 } });
   logger.info('Missing-documents email released', { caseId: caseRecord.id, username: req.user.username });
   reviewLane().triggerReviewLane(caseRecord.source); // SYSTEM_5 review lane: processed at once
-  res.json({ caseId: caseRecord.id, currentStatus: 'API_INCOMPLETE' });
+  res.json({ caseId: caseRecord.id, currentStatus: to });
 }
 
 /**

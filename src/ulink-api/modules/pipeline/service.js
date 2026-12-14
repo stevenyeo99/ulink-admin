@@ -89,7 +89,6 @@ const apiRepliesIntake = {
     const mailbox = await emailIntakeService.notConfiguredReason();
     if (mailbox) return mailbox;
     const settings = await getSettings();
-    if (!settings.apiSendMissingDocumentsEmail) return 'member replies left to ULINK (missing-documents email switched off, System settings)';
     if (settings.emailCasesEnabled) return 'the email pipeline reads the mailbox (email cases on)';
     return null;
   },

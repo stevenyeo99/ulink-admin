@@ -191,10 +191,18 @@ describe('job.process', () => {
     expect(downloadZip).not.toHaveBeenCalled();
   });
 
-  it('continues with no documents once the grace period is over', async () => {
+  it('no documents once the grace period is over: the request to the customer waits for a person', async () => {
     listMaterials.mockResolvedValue({ items: [], hasMore: false });
     const result = await job.process({ caseRecord, input: inputFor(LONG_AGO) });
-    expect(result).toMatchObject({ nextStatus: 'API_NO_DOCUMENTS', output: { fileCount: 0, documents: [] } });
+    expect(result).toMatchObject({
+      nextStatus: 'API_REQUEST_REVIEW',
+      output: {
+        fileCount: 0, documents: [],
+        heldEmail: { taskType: 'MISSING_DOCUMENTS', audience: 'customer' },
+        releaseTo: 'API_NO_DOCUMENTS',
+        email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { held: ['no claim documents were received'] }, dedupeKey: 'held|NO_DOCUMENTS' },
+      },
+    });
   });
 
   it('stores a complete submission; one with an image missing waits whole for the next run (never a PDF missing pages)', async () => {

@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 
 it('watches the cases waiting on documents, runs before the download, which takes the new ones', () => {
-  expect(WATCHED_STATUSES).toEqual(['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE', 'API_DOCUMENTS_UPLOADED', 'API_UPLOAD_NOT_IN_CONSOLE']);
+  expect(WATCHED_STATUSES).toEqual(['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE', 'API_REQUEST_REVIEW', 'API_DOCUMENTS_UPLOADED', 'API_UPLOAD_NOT_IN_CONSOLE']);
   const names = API_STEPS.map(([n]) => n);
   expect(names.indexOf('api-console-watch')).toBe(names.indexOf('api-material-download') - 1);
   expect(STEPS.map(([n]) => n)).not.toContain('api-console-watch');

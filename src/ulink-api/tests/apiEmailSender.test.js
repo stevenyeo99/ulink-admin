@@ -12,7 +12,9 @@ jest.mock('../channels', () => {
   let n = 0;
   const sendReply = jest.fn(async () => ({ messageId: `<m${(n += 1)}@test>` }));
   // One mock for both senders; the third argument says which one was called.
-  return { sendReply, getChannelAdapter: () => ({ sendReply: (s, r) => sendReply(s, r, 'channel') }) };
+  // saveDraft: the Freshdesk channel keeps a held request as a draft (a private note on the ticket).
+  const saveDraft = jest.fn(async () => ({ messageId: 'fd-ticket:9' }));
+  return { sendReply, saveDraft, getChannelAdapter: () => ({ sendReply: (s, r) => sendReply(s, r, 'channel'), saveDraft }) };
 });
 jest.mock('../channels/imapSmtpChannel', () => ({ sendReply: (s, r) => require('../channels').sendReply(s, r, 'smtp') }));
 jest.mock('../db/models', () => {
@@ -25,9 +27,10 @@ jest.mock('../db/models', () => {
     sequelize: { transaction: (fn) => fn({}) },
     Case: { findByPk: jest.fn(async (id) => ({ id, claimNo: '2604050015', tpaCaseNumber: 'STEVENEVERHILLC58' })) },
     ClaimRoute: { findOne: jest.fn(async () => ({ ccEmail: 'cc@test' })) },
-    CaseEvent: { create: jest.fn(async (row) => state.events.push(row)) },
-    // The settings' defaults unless a test switches one: the customer missing-documents email is on.
-    Setting: { findAll: jest.fn(async () => []) },
+    CaseEvent: {
+      create: jest.fn(async (row) => state.events.push(row)),
+      findOne: jest.fn(async ({ where }) => state.events.find((e) => e.caseId === where.caseId && e.newStatus === where.newStatus && e.rawRef === where.rawRef) ?? null),
+    },
     EmailThread: {
       findOne: jest.fn(async ({ where }) => state.threads.find((t) => t.caseId === where.caseId) ?? null),
       create: jest.fn(async (row) => { const t = { id: `thread-${state.threads.length + 1}`, ...row }; state.threads.push(t); return t; }),
@@ -35,10 +38,14 @@ jest.mock('../db/models', () => {
     EmailMessage: {
       // Honors the conversation filter: internal = { direction, toAddr }; customer = Op.or of inbound / outbound-to-customer.
       findOne: jest.fn(async ({ where }) => {
-        const or = where[Sequelize.Op.or];
+        const { Op } = Sequelize;
+        const or = where[Op.or];
+        // subject: { like | notLike: '(ULINK AI) %' }, the team side's prefix.
+        const team = (m) => (m.subject || '').startsWith('(ULINK AI) ');
+        const subjectOk = (m, s) => !s || (s[Op.like] ? team(m) : !team(m));
         const matches = (m) => m.threadId === where.threadId && (or
-          ? or.some((c) => m.direction === c.direction && (!c.toAddr || m.toAddr === c.toAddr))
-          : m.direction === where.direction && m.toAddr === where.toAddr);
+          ? or.some((c) => m.direction === c.direction && (!c.toAddr || m.toAddr === c.toAddr) && subjectOk(m, c.subject))
+          : m.direction === where.direction && m.toAddr === where.toAddr && subjectOk(m, where.subject));
         return [...state.messages].reverse().find(matches) ?? null;
       }),
       create: jest.fn(async (row) => state.messages.push(row)),
@@ -152,45 +159,64 @@ it('keeps the customer chain separate from internal emails, and follows the cust
   expect(sendReply.mock.calls[1][0]).toEqual({ messageId: '<reply@cust>', references: firstCustomerEmail });
 });
 
-// SYSTEM_4 E4-03: with "API cases: email the customer about missing documents" off, ULINK contacts the customer.
-describe('customer missing-documents email switched off', () => {
-  const { Setting } = require('../db/models');
-  beforeEach(() => { Setting.findAll.mockResolvedValue([{ key: 'apiSendMissingDocumentsEmail', value: false }]); });
-  afterAll(() => { Setting.findAll.mockResolvedValue([]); });
+// Every request to the customer waits for a person (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md Phase 3): a held
+// request (heldEmail) is saved once as a draft where the channel keeps drafts (Freshdesk), and the team email goes now.
+describe('a request held for a person', () => {
+  const { saveDraft } = require('../channels');
+  const held = (id) => ({ ...request(id, { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: 'case-1', issues: ['No Medical Report(s)'], held: ['x'] }, dedupeKey: `held|${id}` }), output: {
+    email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: 'case-1', issues: ['No Medical Report(s)'], held: ['x'] }, dedupeKey: `held|${id}` },
+    heldEmail: missingDocs(['No Medical Report(s)']),
+  } });
 
-  it('does not email the customer, and says so in the case history', async () => {
-    state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
-
-    expect(await run()).toEqual({ sent: 0, skipped: 1, errors: [] });
-    expect(sendReply).not.toHaveBeenCalled();
-    expect(state.steps[0]).toMatchObject({ status: 'DONE', input: { sourceStepId: 'step-1' }, output: { skipped: 'missing-documents request left to ULINK (manual)' } });
-    expect(state.events).toEqual([expect.objectContaining({ caseId: 'case-1', newStatus: 'API_EMAIL_NOT_SENT', message: 'Customer not emailed: missing-documents request left to ULINK (manual)' })]);
-  });
-
-  it('emails the team instead when no console images arrived (no other team email follows)', async () => {
-    state.requests.push({ ...request('step-1', { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: { issues: ['We did not receive any claim documents.'] }, dedupeKey: 'NO_DOCUMENTS' }), job: 'api-material-download' });
-
+  it('saves the draft once, with the team email, and never emails the customer', async () => {
+    state.requests.push(held('step-1'));
     expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
-    const [, reply] = sendReply.mock.calls[0];
-    expect(reply.to).toBe('ops@test');
-    expect(reply.subject).toMatch(/^\(ULINK AI\) Contact the customer — documents incomplete — Claim 2604050015 — 1 missing/);
-    expect(reply.bodyText).toContain('the customer has NOT been emailed. Please contact them');
-    expect(reply.bodyText).toContain('1. We did not receive any claim documents.');
-  });
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+    expect(saveDraft.mock.calls[0][1]).toMatchObject({ to: 'customer@test', bodyText: expect.stringContaining('1. No Medical Report(s)') });
+    expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['ops@test']);
+    expect(state.messages.find((m) => m.status === 'draft')).toMatchObject({ toAddr: 'customer@test', messageId: 'fd-ticket:9' });
+    expect(state.events.map((e) => e.newStatus)).toContain('API_DRAFT_SAVED');
 
-  it("tells the team the customer was not emailed when the claim is suspended", async () => {
-    state.requests.push({ ...request('step-1', {
-      taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: 'case-1', claimNo: '2604050015', issues: ['No Medical Report(s)'] }, dedupeKey: 'x',
-    }), job: 'api-claim-revision' });
-
+    // A retry of the same request (the team email failed after the draft): no second draft.
+    state.steps.length = 0;
     await run();
-    expect(sendReply.mock.calls[0][1].bodyText).toContain('the customer has NOT been emailed. Please contact them');
+    expect(saveDraft).toHaveBeenCalledTimes(1);
   });
 
-  it('sends the customer email as before when the switch is on', async () => {
-    Setting.findAll.mockResolvedValue([]);
+  it('a release keeps the repeat check: a reminder (its own key) goes out, the same request again does not', async () => {
     state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+    await run();
+    state.requests.push({ ...request('step-2', { ...missingDocs(['No Medical Report(s)']), dedupeKey: 'reply:msg-1' }), job: 'case-review' });
     expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
-    expect(sendReply.mock.calls[0][1].to).toBe('customer@test');
+    state.requests.push({ ...request('step-3', { ...missingDocs(['No Medical Report(s)']), dedupeKey: 'reply:msg-1' }), job: 'case-review' });
+    expect(await run()).toEqual({ sent: 0, skipped: 1, errors: [] });
+    expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['customer@test', 'customer@test']);
+  });
+
+  // Dev demo 2026-12-14: with one address for the customer and the team, the release replied to the team email and
+  // Freshdesk opened a second ticket. The team email is known by its subject prefix, so the request joins the draft.
+  it('the release replies on the draft ticket, also when the customer and the team share one address', async () => {
+    const config = require('../config');
+    const customer = config.apiEmail.customerEmail;
+    config.apiEmail.customerEmail = 'ops@test';
+    try {
+      state.requests.push(held('step-1'));
+      await run();
+      state.requests.push({ ...request('step-2', missingDocs(['No Medical Report(s)'])), job: 'case-review' });
+      await run();
+      const [submission, reply] = sendReply.mock.calls.find(([, r]) => !r.subject.startsWith('(ULINK AI)'));
+      expect(reply.to).toBe('ops@test');
+      expect(submission.messageId).toBe('fd-ticket:9'); // the draft's ticket, not the team email
+    } finally {
+      config.apiEmail.customerEmail = customer;
+    }
+  });
+
+  it('a draft that Freshdesk refuses never stops the team notice', async () => {
+    saveDraft.mockRejectedValueOnce(new Error('Freshdesk has no ticket status named "JD1-Pending Doc"'));
+    state.requests.push(held('step-1'));
+    expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
+    expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['ops@test']);
+    expect(state.events.find((e) => e.newStatus === 'API_DRAFT_NOT_SAVED').message).toMatch(/JD1-Pending Doc/);
   });
 });

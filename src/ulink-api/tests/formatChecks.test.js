@@ -8,7 +8,7 @@ const { Setting } = require('../db/models');
 const { getSettings } = require('../modules/settings/settings');
 const { formatCheck, evaluateDocumentChecks } = require('../modules/document-checking/checklist');
 const { buildAssessmentSummary } = require('../modules/assessment-summary/summary');
-const { unsureDocumentPoints, unsurePassedPoints } = require('../modules/document-checking/holdForReview');
+const { heldDocumentPoints, unsurePassedPoints } = require('../modules/document-checking/holdForReview');
 
 const TODAY = '2026-10-15';
 const fields = (over = {}) => ({
@@ -65,7 +65,7 @@ it('a failed format check is an "AI unsure" review point and holds a passed chec
   expect(formatPoint(item)).toMatchObject({ reason: 'AI unsure' });
   const result = { passed: true, checklist: [item] };
   expect(unsurePassedPoints(result)).toEqual([expect.stringContaining('Values read: NRC / passport "12/DAGAYA(N)08144"')]);
-  expect(unsureDocumentPoints(result)).toEqual([]);
+  expect(heldDocumentPoints(result)).toEqual([]);
 
   const good = formatCheck(fields(), TODAY);
   expect(formatPoint(good)).toBeUndefined();

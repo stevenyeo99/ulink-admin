@@ -2,8 +2,7 @@ const { sequelize, Sequelize, Case, CaseEvent, ClaimRoute, EmailThread, EmailMes
 const config = require('../../config');
 const { getChannelAdapter } = require('../../channels');
 const imapSmtpChannel = require('../../channels/imapSmtpChannel');
-const { render } = require('../email-sender/templates');
-const { getSettings } = require('../settings/settings');
+const { render, INTERNAL_SUBJECT_PREFIX } = require('../email-sender/templates');
 
 // api-email-sender: sends the emails API case jobs ask for (docs/imp/day1/api-case-workflow.md 7.1).
 //
@@ -84,69 +83,91 @@ async function recordFailure(request, input, error) {
   return failed ? failed.update(fields) : ApiCaseStep.create({ caseId: request.caseId, job: JOB, status: 'FAILED', ...fields });
 }
 
-// Switch "API cases: email the customer about missing documents" off (SYSTEM_4 E4-03): ULINK staff contact the
-// customer themselves. The customer's missing-documents email is not sent — except that for a case with no console
-// images at all (api-material-download) no team email would follow, so the team gets one instead. The team's
-// documents-incomplete email (claim suspended) then says the customer was NOT emailed.
-// Returns the email to send, or null when nothing is sent.
-function withManualMissingDocuments(request, email, caseRecord) {
-  if (email.taskType === 'MISSING_DOCUMENTS') {
-    if (request.job !== 'api-material-download') return null;
-    return {
-      taskType: 'DOCUMENTS_INCOMPLETE',
-      audience: 'internal',
-      payload: { caseId: caseRecord.id, claimNo: caseRecord.claimNo, issues: email.payload?.issues || [], contactCustomer: true },
-      dedupeKey: email.dedupeKey,
-    };
-  }
-  if (email.taskType === 'DOCUMENTS_INCOMPLETE' && !email.payload?.held?.length) {
-    return { ...email, payload: { ...email.payload, contactCustomer: true } };
-  }
-  return email;
+// The case's thread and the latest message of the conversation an email joins: customer emails the customer's side
+// (their replies, our emails and drafts to them), internal emails the internal side. Never mixed, so a customer's mail
+// app never gets a reply to an internal email it never received (S19).
+// The address alone cannot tell the sides apart when the customer and the team share one (a test setup), so a team
+// email is also known by its subject prefix (every internal template has it).
+async function conversationOf(caseRecord, audience, to) {
+  const thread = await EmailThread.findOne({ where: { caseId: caseRecord.id }, order: [['createdAt', 'ASC']] });
+  const { Op } = Sequelize;
+  const internal = { [Op.like]: `${INTERNAL_SUBJECT_PREFIX}%` };
+  const conversation = audience === 'internal'
+    ? { direction: 'outbound', toAddr: to, subject: internal }
+    // NOT LIKE is not true on a null subject, so a customer email with none is named on its own.
+    : { [Op.or]: [{ direction: 'inbound' }, { direction: 'outbound', toAddr: to, subject: { [Op.or]: [null, { [Op.notLike]: `${INTERNAL_SUBJECT_PREFIX}%` }] } }] };
+  const last = thread && await EmailMessage.findOne({ where: { threadId: thread.id, ...conversation }, order: [['createdAt', 'DESC']] });
+  return { thread, last };
+}
+
+// A request to the customer held for a person (output.heldEmail, owner 2026-12-14, FRESHDESK_NOTES_PLAN.md Phase 3):
+// on a channel that keeps drafts (Freshdesk), it is saved where the release will send it — a private note on the
+// case's ticket, or on a new ticket for the member. Nobody is emailed. Once per holding step (the case event).
+const DRAFT_SAVED = 'API_DRAFT_SAVED';
+async function saveDraft(request, caseRecord) {
+  const channel = getChannelAdapter();
+  if (!channel.saveDraft) return;
+  const done = await CaseEvent.findOne({ where: { caseId: caseRecord.id, blockName: JOB, newStatus: DRAFT_SAVED, rawRef: String(request.id) } });
+  if (done) return;
+  const draft = request.output.heldEmail;
+  const to = recipientFor(draft);
+  const rendered = render(draft.taskType, draft.payload);
+  const subject = subjectFor(draft, rendered, caseRecord);
+  const { thread, last } = await conversationOf(caseRecord, draft.audience, to);
+  const { messageId } = await channel.saveDraft({ messageId: last?.messageId || null, references: last?.referencesHeader || null }, { to, subject, bodyText: rendered.bodyText });
+  await sequelize.transaction(async (transaction) => {
+    const threadId = thread
+      ? thread.id
+      : (await EmailThread.create({ caseId: caseRecord.id, subjectHint: subject, firstMessageId: messageId }, { transaction })).id;
+    await EmailMessage.create({
+      threadId,
+      direction: 'outbound',
+      messageId,
+      inReplyTo: last?.messageId || null,
+      referencesHeader: [last?.referencesHeader, last?.messageId].filter(Boolean).join(' ') || null,
+      fromAddr: config.smtp.fromAddr,
+      toAddr: to,
+      subject,
+      bodyText: rendered.bodyText,
+      status: 'draft',
+      receivedAt: new Date(),
+    }, { transaction });
+    await CaseEvent.create({ caseId: caseRecord.id, blockName: JOB, newStatus: DRAFT_SAVED, rawRef: String(request.id), message: `${draft.taskType} saved as a draft for the customer (${messageId}); sent when a person releases it` }, { transaction });
+  });
 }
 
 async function send(request) {
-  let { email } = request.output;
+  const { email } = request.output;
   const startedAt = new Date();
 
-  if (['MISSING_DOCUMENTS', 'DOCUMENTS_INCOMPLETE'].includes(email.taskType) && !(await getSettings()).apiSendMissingDocumentsEmail) {
-    const caseRecord = await Case.findByPk(request.caseId, { attributes: ['id', 'claimNo', 'tpaCaseNumber'] });
-    const manual = withManualMissingDocuments(request, email, caseRecord);
-    if (!manual) {
-      const input = { sourceStepId: request.id, sourceJob: request.job, email };
-      const reason = 'missing-documents request left to ULINK (manual)';
-      await sequelize.transaction(async (transaction) => {
-        await ApiCaseStep.create({ caseId: request.caseId, job: JOB, status: 'DONE', input, output: { skipped: reason }, startedAt, finishedAt: new Date() }, { transaction });
-        await CaseEvent.create({ caseId: request.caseId, blockName: JOB, newStatus: 'API_EMAIL_NOT_SENT', message: `Customer not emailed: ${reason}` }, { transaction });
-      });
-      return 'skipped';
-    }
-    email = manual;
-  }
   const input = { sourceStepId: request.id, sourceJob: request.job, email };
 
+  const caseRecord = await Case.findByPk(request.caseId, { attributes: ['id', 'claimNo', 'tpaCaseNumber'] });
+  // The draft is only for the team to read on the ticket: the release sends heldEmail itself. A Freshdesk error must
+  // never stop the team notice, or nobody hears that a request waits.
+  if (request.output.heldEmail) {
+    await saveDraft(request, caseRecord).catch((error) => CaseEvent.create({
+      caseId: caseRecord.id, blockName: JOB, newStatus: 'API_DRAFT_NOT_SAVED', rawRef: String(request.id),
+      message: `Draft for the customer not saved on Freshdesk: ${error.message}. The release still sends the request.`,
+    }));
+  }
+
+  // A released request keeps the repeat check: a reminder has its own key (reply:<message>), and the same list or the
+  // same no-documents request is not sent twice.
   if (await isRepeat(request.caseId, email)) {
     await ApiCaseStep.create({ caseId: request.caseId, job: JOB, status: 'DONE', input, output: { skipped: 'same as the last one sent' }, startedAt, finishedAt: new Date() });
     return 'skipped';
   }
 
-  const caseRecord = await Case.findByPk(request.caseId, { attributes: ['id', 'claimNo', 'tpaCaseNumber'] });
   const rendered = render(email.taskType, email.payload);
   const to = recipientFor(email);
   const route = await ClaimRoute.findOne({ where: { routeKey: API_ROUTE_KEY }, attributes: ['ccEmail'] });
   const cc = route?.ccEmail || null;
   const subject = subjectFor(email, rendered, caseRecord);
 
-  // First API email for the case starts its thread; later ones reply to the latest message of the
-  // same conversation — customer emails to the customer's side (their replies and our emails to
-  // them), internal emails to the internal side. Never mixed, so a customer's mail app never gets
-  // a reply to an internal email it never received (S19). Long threads work: each reply extends
-  // the References chain.
-  const thread = await EmailThread.findOne({ where: { caseId: caseRecord.id }, order: [['createdAt', 'ASC']] });
-  const conversation = email.audience === 'internal'
-    ? { direction: 'outbound', toAddr: to }
-    : { [Sequelize.Op.or]: [{ direction: 'inbound' }, { direction: 'outbound', toAddr: to }] };
-  const last = thread && await EmailMessage.findOne({ where: { threadId: thread.id, ...conversation }, order: [['createdAt', 'DESC']] });
+  // First API email for the case starts its thread; later ones reply to the latest message of the same conversation
+  // (conversationOf). Long threads work: each reply extends the References chain.
+  const { thread, last } = await conversationOf(caseRecord, email.audience, to);
 
   // Internal emails and the settlement report always go by SMTP: on Freshdesk an API case gets a ticket only from its
   // first member email (ULINK opens one only to ask the member for documents), never from a team notice or the

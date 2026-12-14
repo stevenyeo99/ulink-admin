@@ -36,14 +36,11 @@ it("uses the job's own words for manual reading and IAS refusals", () => {
   expect(nextAction({ currentStatus: 'API_CLAIM_REVISION_FAILED' }, null, refused)).toMatchObject({ text: 'IAS refused it: Claim already exists. Fix the cause in IAS, then Try again on this page.', act: true });
 });
 
-it('waits for the customer — or tells ULINK to contact them when the missing-documents email is off', async () => {
+it('waits for the customer; a held request waits for a person to send it', () => {
   const fields = { currentStatus: 'API_CLAIM_SUSPENDED', documentCheckResult: { issues: ['No medical report'] } };
   expect(nextAction(fields)).toEqual({ text: "Waiting for the customer: No medical report. Missing documents do not stop the claim: it waits in IAS as suspended until they come. The system reads the customer's email reply and uploads its documents. If the documents come in another way, upload them on this page.", who: 'Customer', act: false });
-
-  Setting.findAll.mockResolvedValue([{ key: 'apiSendMissingDocumentsEmail', value: false }]);
-  await getSettings();
-  expect(nextAction(fields)).toEqual({ text: 'ULINK contacts the customer: No medical report. Missing documents do not stop the claim: it waits in IAS as suspended until they come. When the documents come in, upload them on this page.', who: 'Claims team', act: true });
-  expect(nextAction({ currentStatus: 'API_NO_DOCUMENTS' }).text).toBe('ULINK contacts the customer: no claim documents were received. When the documents come in, upload them on this page.');
+  expect(nextAction({ currentStatus: 'API_REQUEST_REVIEW', heldRequest: { heldFor: ['no claim documents were received'], issues: ['We did not receive any claim documents.'] } }).text)
+    .toBe('The case waits for you: no claim documents were received. Read the email draft on the case page (We did not receive any claim documents.), then press "Send the request to the customer".');
 });
 
 it('hands a non-STP claim to JD3 with the STP reason, and says nothing is left for STP', () => {
@@ -60,30 +57,25 @@ it('has a sentence for every status in the catalog', () => {
   }
 });
 
-it('documents review: names why the case waits and what is missing; with the API customer email off, ULINK emails', async () => {
-  Setting.findAll.mockResolvedValue([{ key: 'apiSendMissingDocumentsEmail', value: false }]);
-  await getSettings();
+it('documents review: names why the case waits and what is missing', () => {
   const fields = {
     currentStatus: 'API_DOCUMENTS_REVIEW',
     documentsHeldFor: ['a person corrected items on this case and sends the request'],
     documentCheckResult: { issues: ['Need to fill treatment date in the eye test record'] },
   };
-  expect(nextAction(fields).text).toBe('Step 1 of 2: documents. The case waits for you (a person corrected items on this case and sends the request). Missing: Need to fill treatment date in the eye test record. Check the documents: if they are missing, continue (ULINK emails the customer); if they are fine, override.');
-  // Email case, nothing stored about why: the old reason, and the customer is emailed.
+  expect(nextAction(fields).text).toBe('Step 1 of 2: documents. The case waits for you (a person corrected items on this case and sends the request). Missing: Need to fill treatment date in the eye test record. Check the documents: if they are missing, read the email draft on the case page and press "Documents are missing — send the request to the customer"; if they are fine, override.');
+  // Email case, nothing stored about why: the customer is not asked until a person sends the request.
   expect(nextAction({ currentStatus: 'DOCUMENTS_REVIEW', documentCheckResult: { issues: ['No Medical Report(s)'] } }).text)
-    .toBe('The AI is unsure a document is missing. Missing: No Medical Report(s). Check the documents: if they are missing, send the request to the customer; if they are fine, override.');
+    .toBe('The customer is not asked until you send the request. Missing: No Medical Report(s). Check the documents: if they are missing, read the email draft on the case page and press "Documents are missing — send the request to the customer"; if they are fine, override.');
 });
 
-it('preparation review: says the documents are done, or names what is missing, that the claim goes suspended and who asks', async () => {
+it('preparation review: says the documents are done, or names what is missing, that the claim goes suspended and who asks', () => {
   const fields = { currentStatus: 'API_PREPARATION_REVIEW', claimPrepMeta: { review: { diagnosis: true, vouchers: [] } } };
   expect(nextAction(fields).text).toBe('Step 2 of 2: the documents are done. Check the diagnosis code before the revision goes to IAS. If the customer must send more, add your own lines on the case page.');
 
   const incomplete = { ...fields, documentCheckResult: { issues: ['Need to fill treatment date in the eye test record'] } };
   const said = 'Step 2 of 2: check the diagnosis code before the revision goes to IAS. The documents are incomplete (Need to fill treatment date in the eye test record), so the claim goes to IAS as suspended.';
   expect(nextAction(incomplete).text).toBe(`${said} The customer is emailed for them. If the customer must send more, add your own lines on the case page.`);
-  Setting.findAll.mockResolvedValue([{ key: 'apiSendMissingDocumentsEmail', value: false }]);
-  await getSettings();
-  expect(nextAction(incomplete).text).toBe(`${said} ULINK emails the customer for them. If the customer must send more, add your own lines on the case page.`);
 });
 
 // UAT 17/11 (owner 2026-11-19): the claim preparation preview is ready, so the document stop is one review with one save.

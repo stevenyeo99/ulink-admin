@@ -13,8 +13,9 @@ const { datePathSegments } = require('../shared/datePathSegments');
 // api-console-barcode waits for its barcode before the IAS claim is revised. API cases waiting on documents only
 // (owner Q12).
 
-// Waiting on documents: none received, suspended in IAS, or held for a person's check.
-const UPLOADABLE_STATUSES = ['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE'];
+// Waiting on documents: none received, suspended in IAS, held for a person's check, or a request to the customer held
+// for a person (API_REQUEST_REVIEW: documents that come in meanwhile are taken as usual).
+const UPLOADABLE_STATUSES = ['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE', 'API_REQUEST_REVIEW'];
 
 const MAX_FILES = 10;
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024;

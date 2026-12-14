@@ -55,7 +55,7 @@ function representativeStatus(steps: PipelineRunStep[]): NodeStatus {
  * from the graph layout itself and from WorkflowCanvas's rendering so the "what does the
  * data mean" logic has exactly one place to live.
  */
-export function mergeStatus(steps: PipelineRunStep[], source: Source = 'EMAIL', customerMissingDocsEmail = true): { nodes: Node[]; edges: Edge[] } {
+export function mergeStatus(steps: PipelineRunStep[], source: Source = 'EMAIL'): { nodes: Node[]; edges: Edge[] } {
   const layout = LAYOUTS[source];
   const stepsByBlock = new Map<string, PipelineRunStep[]>();
   for (const step of steps) {
@@ -87,8 +87,7 @@ export function mergeStatus(steps: PipelineRunStep[], source: Source = 'EMAIL', 
   });
 
   const badgeNodes: Node<EmailBadgeNodeData>[] = layout.badges.map((badge) => {
-    // The customer missing-documents email is off: the badge says who gets it instead.
-    const { label, audience } = (!customerMissingDocsEmail && badge.whenNoCustomerEmail) || badge;
+    const { label, audience } = badge;
     return {
       id: badge.id,
       type: 'emailBadgeNode',

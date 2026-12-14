@@ -39,7 +39,7 @@ const router = express.Router();
  *                 items: { type: object, properties: { benefitType: { type: string, example: OP }, benefitHead: { type: string, example: VACC }, note: { type: string } } }
  *               switches:
  *                 type: object
- *                 properties: { stpBlockOnReviewPoints: { type: boolean }, holdUnsureMissingDocsEmail: { type: boolean } }
+ *                 properties: { stpBlockOnReviewPoints: { type: boolean }, holdUnsureDocumentPass: { type: boolean } }
  *     responses:
  *       200: { description: The settings after the save (same shape as GET) }
  *       400: { description: "Invalid form — nothing saved; error.errors lists every problem" }

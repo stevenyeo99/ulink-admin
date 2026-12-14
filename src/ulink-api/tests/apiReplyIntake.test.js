@@ -34,7 +34,6 @@ jest.mock('../db/models', () => {
 });
 
 const { state } = require('../db/models');
-const { getSettings } = require('../modules/settings/settings');
 const { job, notConfiguredReason } = require('../modules/api-reply-intake/service');
 
 const suspended = { id: 'case-1', source: 'API', currentStatus: 'API_CLAIM_SUSPENDED', tpaCaseNumber: 'AYA-CL-26100012' };
@@ -54,7 +53,7 @@ beforeEach(() => {
 
 it('waits at the statuses a case-page upload is taken at, carrying its own previous output forward', () => {
   expect(job).toMatchObject({
-    inputStatus: ['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE'],
+    inputStatus: ['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE', 'API_REQUEST_REVIEW'],
     inputs: [],
     optionalInputs: ['api-reply-intake'],
   });
@@ -104,17 +103,20 @@ it('carries the reply files of cases read before replies became uploads forward,
   expect(result.output.attachmentIds).toEqual(['old-att']);
 });
 
-it('stays waiting and asks for the last missing-documents list again when a reply brings nothing new', async () => {
-  state.steps.push({ job: 'api-document-checking', status: 'DONE', output: { email: { taskType: 'MISSING_DOCUMENTS', payload: { issues: ['No Medical Report(s)'] } } } });
+it('a reply that brings nothing new: the reminder of the last list waits for a person, then the case waits again', async () => {
+  // The last request was held and released (heldEmail): the reminder repeats it.
+  state.steps.push({ job: 'api-document-checking', status: 'DONE', output: { heldEmail: { taskType: 'MISSING_DOCUMENTS', payload: { issues: ['No Medical Report(s)'] } } } });
   reply('msg-1');
 
   const result = await job.process({ caseRecord: suspended, input: {} });
 
   expect(result).toMatchObject({
-    nextStatus: 'API_CLAIM_SUSPENDED',
+    nextStatus: 'API_REQUEST_REVIEW',
     output: {
       handledMessageIds: ['msg-1'],
-      email: { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: { issues: ['No Medical Report(s)'] }, dedupeKey: 'reply:msg-1' },
+      heldEmail: { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: { issues: ['No Medical Report(s)'] }, dedupeKey: 'reply:msg-1' },
+      releaseTo: 'API_CLAIM_SUSPENDED',
+      email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', dedupeKey: 'held|reply:msg-1' },
     },
   });
   expect(result.save).toBeUndefined();
@@ -160,8 +162,6 @@ it('reads only replies after the system first asked the member for documents (ow
   expect(await job.process({ caseRecord: suspended, input: {} })).toMatchObject({ wait: true, output: { reason: 'The system has not emailed the member' } });
 });
 
-it('is skipped while the missing-documents email is switched off', async () => {
+it('runs whenever the mailbox can be read: no switch of its own any more (owner, 2026-12-14)', async () => {
   expect(await notConfiguredReason()).toBeNull();
-  getSettings.mockResolvedValueOnce({ apiSendMissingDocumentsEmail: false });
-  expect(await notConfiguredReason()).toMatch(/switched off/);
 });

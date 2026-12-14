@@ -7,6 +7,7 @@ const { runApiJob } = require('../api-pipeline/runApiJob');
 const { datePathSegments } = require('../shared/datePathSegments');
 const { listMaterials, downloadZip } = require('./middlewareClient');
 const { mergeToPdf } = require('../console-upload/mergePdf');
+const { heldRequestTeamEmail } = require('../api-pipeline/heldRequest');
 
 // api-material-download: API case workflow job 2 (docs/imp/day1/api-case-workflow.md section 6.3).
 //
@@ -159,10 +160,17 @@ async function processCase({ caseRecord, input }) {
     if (withinGrace(caseRecord.createdAt)) {
       return { wait: true, output: { scanId, reason: `No images in the console yet; waiting up to ${config.apiMaterialDownload.graceMinutes} min after ULINK received the claim` } };
     }
+    // The request waits for a person (owner, 2026-12-14): API_REQUEST_REVIEW, and the release sends it and returns
+    // the case to API_NO_DOCUMENTS. The team is told now.
     return {
-      output: { scanId, fileCount: 0, documents: [], email: NO_DOCUMENTS_EMAIL },
-      nextStatus: 'API_NO_DOCUMENTS',
-      message: `No images in the console for ${scanId}; the customer will be asked for documents`,
+      output: {
+        scanId, fileCount: 0, documents: [],
+        heldEmail: NO_DOCUMENTS_EMAIL,
+        releaseTo: 'API_NO_DOCUMENTS',
+        email: heldRequestTeamEmail(caseRecord, NO_DOCUMENTS_EMAIL, 'no claim documents were received', 'NO_DOCUMENTS'),
+      },
+      nextStatus: 'API_REQUEST_REVIEW',
+      message: `No images in the console for ${scanId}; the request to the customer waits for a person`,
     };
   }
 

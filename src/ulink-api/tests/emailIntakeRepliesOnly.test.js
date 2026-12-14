@@ -17,6 +17,7 @@ jest.mock('../db/models', () => {
 jest.mock('../storage', () => ({ getStorageAdapter: () => ({ put: jest.fn(async (key) => ({ storageRef: key })) }) }));
 jest.mock('../modules/email-intake/threadMatcher', () => ({ matchOrCreateThread: jest.fn() }));
 jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn() }));
+jest.mock('../modules/document-checking/service', () => ({ queueDocumentsIncompleteEmail: jest.fn() }));
 
 const { rows, Case } = require('../db/models');
 const { matchOrCreateThread } = require('../modules/email-intake/threadMatcher');
@@ -60,13 +61,26 @@ it('the email pipeline itself still makes new cases (no change there)', async ()
   expect(rows.messages).toHaveLength(1);
 });
 
-it('the API pipeline step reads the mailbox only while email cases are off and the missing-documents email is on', async () => {
+it('the API pipeline step reads the mailbox only while email cases are off', async () => {
   const step = require('../modules/pipeline/service').API_STEPS.find(([name]) => name === 'api-mailbox-replies')[1];
   jest.spyOn(emailIntake, 'notConfiguredReason').mockResolvedValue(null);
-  getSettings.mockResolvedValue({ apiSendMissingDocumentsEmail: true, emailCasesEnabled: false });
+  getSettings.mockResolvedValue({ emailCasesEnabled: false });
   expect(await step.notConfiguredReason()).toBeNull();
-  getSettings.mockResolvedValue({ apiSendMissingDocumentsEmail: true, emailCasesEnabled: true });
+  getSettings.mockResolvedValue({ emailCasesEnabled: true });
   expect(await step.notConfiguredReason()).toMatch(/email cases on/);
-  getSettings.mockResolvedValue({ apiSendMissingDocumentsEmail: false, emailCasesEnabled: false });
-  expect(await step.notConfiguredReason()).toMatch(/switched off/);
+});
+
+// Every further-documents request waits for a person (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md Phase 2): a reply
+// with no documents does not email the customer the reminder. The case waits at DOCUMENTS_REVIEW and the team is told.
+it('a reply with no documents to an incomplete email case holds the reminder for a person', async () => {
+  const { queueDocumentsIncompleteEmail } = require('../modules/document-checking/service');
+  matchOrCreateThread.mockResolvedValue({ threadId: 'thread-4', caseId: 'email-case', isNewCase: false });
+  const result = { passed: false, issues: ['No Medical Report(s)'] };
+  Case.findByPk.mockResolvedValue({ id: 'email-case', source: 'EMAIL', currentStatus: 'INCOMPLETE', documentCheckResult: result });
+
+  await persistSubmission(submission);
+  expect(Case.update).toHaveBeenCalledWith({ currentStatus: 'DOCUMENTS_REVIEW' }, { where: { id: 'email-case' }, transaction: 'tx' });
+  expect(rows.events.find((e) => e.reasonCode === 'REMINDER_HELD')).toMatchObject({ prevStatus: 'INCOMPLETE', newStatus: 'DOCUMENTS_REVIEW' });
+  expect(queueDocumentsIncompleteEmail).toHaveBeenCalledWith('tx', expect.objectContaining({ id: 'email-case' }), result,
+    expect.objectContaining({ status: 'DOCUMENTS_REVIEW', dedupeKey: 'held|reply:msg-1' }));
 });

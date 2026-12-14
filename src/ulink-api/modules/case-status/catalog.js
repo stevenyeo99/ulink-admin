@@ -68,6 +68,7 @@ const CASE_STATUSES = {
   API_BENEFIT_REVIEW: status('member', 'needs_review', 'Choose the benefit', "The AI wasn't sure of a voucher's benefit head. Choose it on this page; the member balance is then checked with it, before the documents."),
   API_READY_FOR_DOCUMENT_CHECKING: status('documents', 'in_progress', 'Checking documents', 'The member check passed; the document checklist runs next.'),
   API_INCOMPLETE: status('documents', 'in_progress', 'Documents missing', 'Documents are missing; the claim will be revised with suspense and the customer asked.'),
+  API_REQUEST_REVIEW: status('documents', 'needs_review', 'Check the request to the customer', 'A request to the customer waits for a person: no claim documents were received, or the customer replied without new documents. Read the draft, then send it; the case then waits for the customer again.'),
   API_DOCUMENTS_REVIEW: status('documents', 'needs_review', 'Check before asking customer', "Documents look incomplete, and a person checks first: the AI was unsure, or a person corrected items. The customer has NOT been asked and IAS is unchanged: check the documents, then continue or override the check."),
   // Uploaded on the case page (SYSTEM_4 E4-04): read and checked at once, then sent to the IAS console before the revision.
   API_UPLOAD_RECEIVED: status('recognition', 'in_progress', 'Uploaded — being read', 'Documents were uploaded on the case page; they are read and checked again on the next run, then sent to the IAS console.'),

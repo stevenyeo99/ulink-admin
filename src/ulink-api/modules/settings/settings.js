@@ -7,9 +7,6 @@ const DEFAULTS = {
   // A claim with an open review point (the AI unsure, a possible exclusion, …) never goes STP — a
   // person checks it first (the JD3 path).
   stpBlockOnReviewPoints: false,
-  // When the AI is unsure a document is missing (low confidence / unreadable), the customer's
-  // missing-documents email waits for a person: send it, or override the check.
-  holdUnsureMissingDocsEmail: false,
   // The document check passed, but the AI was unsure (at or below the threshold) about an item: the case stops for a
   // person to confirm before claim preparation / the IAS revision (SYSTEM_4 E4-09). Off until turned on.
   holdUnsureDocumentPass: false,
@@ -34,11 +31,8 @@ const DEFAULTS = {
   // Read the mailbox (IMAP) — off: the inbox step (email-intake) is skipped in both pipelines, and the API pipeline's
   // reply step (api-reply-intake) too, without editing .env or a restart (SYSTEM_4 E4-02). Sending email is not affected.
   mailboxEnabled: true,
-  // API cases: the customer's missing-documents email (SYSTEM_4 E4-03). Off: ULINK staff contact the customer
-  // themselves; the team is still emailed.
-  apiSendMissingDocumentsEmail: true,
-  // At or below this confidence (0–1) the AI counts as unsure: a review point on the case, and a held
-  // missing-documents email (SYSTEM_4 E4-07). 0.7 decided by ULINK (14-Oct feedback); was a fixed 0.5 before.
+  // At or below this confidence (0–1) the AI counts as unsure: a review point on the case (SYSTEM_4 E4-07).
+  // Every missing-documents request waits for a person whatever the confidence (owner, 2026-12-14). 0.7 decided by ULINK (14-Oct feedback); was a fixed 0.5 before.
   aiConfidenceThreshold: 0.7,
   // A case waiting for a person longer than this many working days is flagged overdue in the review queue and approvals
   // (SYSTEM_4 E4-19 / E6). 2 is a placeholder until ULINK sets its ageing limit (Q20).

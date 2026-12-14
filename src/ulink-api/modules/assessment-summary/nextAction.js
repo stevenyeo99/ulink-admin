@@ -1,5 +1,4 @@
 const { CASE_STATUSES } = require('../case-status/catalog');
-const { lastReadSettings } = require('../settings/settings');
 
 // "Next" at the top of the case page (SYSTEM_4 E4-21): in one sentence, what has to happen to this case and who does
 // it — so a claims user doesn't have to read the history. Built by rules from what is stored (status, the assessment
@@ -65,10 +64,8 @@ function nextAction(fields = {}, summary = null, events = []) {
       if (open) return act(`${step1(status)}${open} finding${open === 1 ? ' needs' : 's need'} your decision. Decide each one on the review page (Ask the customer, Mark OK or Revise), then Review and save.`);
       // No open finding (e.g. a person corrected items): continue or override, on the case page.
       const heldFor = (fields.documentsHeldFor || []).join('; ');
-      const why = heldFor ? `The case waits for you (${heldFor})` : 'The AI is unsure a document is missing';
-      const ulinkEmails = status === 'API_DOCUMENTS_REVIEW' && !lastReadSettings().apiSendMissingDocumentsEmail;
-      const go = ulinkEmails ? 'continue (ULINK emails the customer)' : 'send the request to the customer';
-      return act(`${stepText(fields)}${why}. Missing: ${missing || 'see the review points'}. Check the documents: if they are missing, ${go}; if they are fine, override.`);
+      const why = heldFor ? `The case waits for you (${heldFor})` : 'The customer is not asked until you send the request';
+      return act(`${stepText(fields)}${why}. Missing: ${missing || 'see the review points'}. Check the documents: if they are missing, read the email draft on the case page and press "Documents are missing — send the request to the customer"; if they are fine, override.`);
     }
     case 'DOCUMENTS_UNSURE':
     case 'API_DOCUMENTS_UNSURE':
@@ -86,7 +83,7 @@ function nextAction(fields = {}, summary = null, events = []) {
       // as suspended, and who asks the customer — or the reviewer reads "documents are done" and misses the email.
       const more = ' If the customer must send more, add your own lines on the case page.';
       if (!missing) return act(`Step 2 of 2: the documents are done. Check ${what} before the revision goes to IAS.${more}`);
-      const ask = lastReadSettings().apiSendMissingDocumentsEmail ? 'The customer is emailed for them.' : 'ULINK emails the customer for them.';
+      const ask = 'The customer is emailed for them.';
       return act(`Step 2 of 2: check ${what} before the revision goes to IAS. The documents are incomplete (${missing}), so the claim goes to IAS as suspended. ${ask}${more}`);
     }
     case 'MANUAL_REVIEW':
@@ -103,15 +100,18 @@ function nextAction(fields = {}, summary = null, events = []) {
       return act(`${said || 'The console upload was refused.'} Check the console upload with IT — the Try again panel on this page says whether it can be uploaded again; IAS is unchanged until then.`);
     case 'INCOMPLETE':
       return wait(`Waiting for the customer's documents${missing ? `: ${missing}` : ''}. Their reply restarts the case.`, 'Customer');
+    case 'API_REQUEST_REVIEW': {
+      // A held request to the customer (owner, 2026-12-14): no documents at all, or a reminder after a reply.
+      const heldFor = (fields.heldRequest?.heldFor || []).join('; ') || 'a request to the customer';
+      const what = (fields.heldRequest?.issues || []).join('; ');
+      return act(`The case waits for you: ${heldFor}. Read the email draft on the case page${what ? ` (${what})` : ''}, then press "Send the request to the customer".`);
+    }
     case 'API_NO_DOCUMENTS':
     case 'API_CLAIM_SUSPENDED': {
       const what = status === 'API_NO_DOCUMENTS' ? 'no claim documents were received' : missing || 'the missing documents';
-      // Missing-documents email switched off (SYSTEM_4 E4-03): nobody emailed the customer — ULINK has to.
       // Documents the customer sends can be uploaded on the case page (SYSTEM_4 E4-04).
       const suspended = status === 'API_CLAIM_SUSPENDED' ? ' Missing documents do not stop the claim: it waits in IAS as suspended until they come.' : '';
-      const upload = ' When the documents come in, upload them on this page.';
-      if (!lastReadSettings().apiSendMissingDocumentsEmail) return act(`ULINK contacts the customer: ${what}.${suspended}${upload}`);
-      // Switch on: api-reply-intake takes the customer's email reply as an upload (API_MEMBER_REPLY_PLAN.md Phase 1).
+      // api-reply-intake takes the customer's email reply as an upload (API_MEMBER_REPLY_PLAN.md Phase 1).
       const read = " The system reads the customer's email reply and uploads its documents. If the documents come in another way, upload them on this page.";
       return wait(`Waiting for the customer: ${what}.${suspended}${read}`, 'Customer');
     }

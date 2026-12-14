@@ -57,11 +57,6 @@ const AI_SWITCHES: { key: SwitchKey; title: string; text: string }[] = [
     title: 'The AI learns from trusted corrections',
     text: "Before the AI reads a claim, it gets up to 5 trusted reviewer notes from past claims of the same hospital or clinic (what was misread, and why). It never gets a past amount, date or name — every value comes from this claim's own pages. The case page shows which notes it used.",
   },
-  {
-    key: 'holdUnsureMissingDocsEmail',
-    title: "Don't email the customer when the AI is unsure a document is missing",
-    text: "When the AI couldn't read a document, or wasn't sure it is missing, the customer's missing-documents email waits. The team checks, then sends the request or overrides the check.",
-  },
 ];
 
 // Which cases the system works on, and the customer email ULINK may send by hand (SYSTEM_4, API go-live first).
@@ -80,11 +75,6 @@ const CASE_SWITCHES: { key: SwitchKey; title: string; text: string }[] = [
     key: 'mailboxEnabled',
     title: 'Read new emails (mailbox or Freshdesk)',
     text: "Off: incoming email is not read — Email Intake and Email Reply Intake are skipped in the pipelines; new email claims and customer replies stay in the mailbox or in Freshdesk. Sending email is not affected. (With no mailbox set up on the server, nothing is read either way.)",
-  },
-  {
-    key: 'apiSendMissingDocumentsEmail',
-    title: 'API cases: email the member about missing documents, and read the reply',
-    text: 'On: the system emails the member and reads the reply. Documents in the reply are uploaded to the case as if a person uploaded them. Off: the system does not email the member and does not read the reply. The team gets the list, contacts the member, and uploads the documents on the case page. Either way, the claim is still suspended in IAS as usual.',
   },
 ];
 

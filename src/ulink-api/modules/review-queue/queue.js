@@ -34,6 +34,8 @@ const STATUS_REASONS = {
   CASE_NUMBER_UNCLEAR: 'Unreadable',
   DOCUMENTS_REVIEW: 'AI unsure',
   API_DOCUMENTS_REVIEW: 'AI unsure',
+  // A request to the customer waits for a person (owner, 2026-12-14): no documents at all, or a reminder.
+  API_REQUEST_REVIEW: 'Request to send',
   DOCUMENTS_UNSURE: 'AI unsure',
   API_DOCUMENTS_UNSURE: 'AI unsure',
   API_UPLOAD_NOT_IN_CONSOLE: SYSTEM_ISSUE,

@@ -246,6 +246,8 @@ export interface CaseDetail {
   documentCheckResult: DocumentCheckResult | null;
   /** API cases at API_DOCUMENTS_REVIEW: why the document check waits for a person (the AI unsure, a person corrected items). */
   documentsHeldFor?: string[];
+  /** API cases at API_REQUEST_REVIEW: the request to the customer that waits for a person, and why (owner, 2026-12-14). */
+  heldRequest?: { issues: string[]; heldFor: string[] };
   memberVerifyResult: MemberVerifyResult | null;
   iasMemberInfoResponse: unknown;
   iasClaimPayload: unknown;

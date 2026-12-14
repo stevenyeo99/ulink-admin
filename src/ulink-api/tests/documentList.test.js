@@ -11,7 +11,7 @@ const { documentListCheck } = require('../modules/document-checking/checklist');
 const { dropOutOfRangeEvidence, withoutBadDocumentList } = require('../modules/claim-recognition/service');
 const { correctionOptions } = require('../modules/ai-feedback/corrections');
 const { buildAssessmentSummary } = require('../modules/assessment-summary/summary');
-const { unsurePassedPoints, unsureDocumentPoints } = require('../modules/document-checking/holdForReview');
+const { unsurePassedPoints, heldDocumentPoints } = require('../modules/document-checking/holdForReview');
 
 const list = [
   { page: 'claim.pdf - page 1', kind: 'claim_form', date: '2026-10-12', confidence: 0.95, reason: 'printed AYA claim form, date in section A' },
@@ -75,6 +75,6 @@ it('is information only: no review point and no hold, even when the AI was unsur
   expect(summary.lines.find((l) => l.decision === 'Documents found')).toMatchObject({ result: 'Info', status: 'ok', review: null });
   expect(summary.reviewPoints).toEqual([]);
   expect(unsurePassedPoints(documentCheckResult)).toEqual([]);
-  expect(unsureDocumentPoints(documentCheckResult)).toEqual([]);
+  expect(heldDocumentPoints(documentCheckResult)).toEqual([]);
   expect(correctionOptions({}, documentCheckResult).some((o) => o.item === 'DOCUMENT_LIST')).toBe(false);
 });

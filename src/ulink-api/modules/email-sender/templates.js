@@ -211,15 +211,16 @@ ${SIGN_OFF}`,
 
 // Internal copy of a missing-documents request (17/09 meeting notes, item 4): the customer was already
 // asked; nothing to do unless they don't reply. claimNo only on API cases (email cases have none yet).
-// held (switch "hold the missing-documents email when the AI is unsure"): the AI's unsure points — the
-// customer has NOT been emailed; a person decides: send the request, or override the check.
+// held: why the request waits for a person (owner, 2026-12-14: every request to the customer waits) — the customer has
+// NOT been emailed; a person decides: send the request, or override the check. The draft is in the email, so the team
+// reads what the customer will get (on Freshdesk this notice is a private note on the ticket).
 // requested (SYSTEM_4 E4-28): a reviewer's own lines — never in the customer's email, so the team contacts the customer.
 function renderDocumentsIncomplete(payload) {
-  const { caseId, claimNo, issues = [], held, contactCustomer, requested = [] } = payload;
+  const { caseId, claimNo, issues = [], held, requested = [] } = payload;
   if (requested.length) {
     const asked = requested.map((line, i) => `${i + 1}. ${line}`).join('\n');
     const missing = issues.length
-      ? `\n\nThe AI also found these missing (${contactCustomer ? 'the customer has NOT been emailed about them either' : 'the customer has been emailed about these'}):\n${issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n')}`
+      ? `\n\nThe AI also found these missing (the customer has been emailed about these):\n${issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n')}`
       : '';
     return {
       subject: `${INTERNAL_SUBJECT_PREFIX}Contact the customer — information requested — ${claimNo ? `Claim ${claimNo}` : `Case ${caseId}`} — ${requested.length} line${requested.length > 1 ? 's' : ''}`,
@@ -235,23 +236,19 @@ ${SIGN_OFF}`,
   }
   const ref = claimNo ? `Claim ${claimNo}` : `Case ${caseId}`;
   const list = issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n');
-  // held: why the check waits for a person (the AI unsure, or a person corrected items). With contactCustomer as well
-  // (API customer email off), continuing does not email the customer: ULINK does.
   const intro = held?.length
     ? `ACTION NEEDED — the customer has NOT been asked yet. The case waits for you: ${held.join('; ')}.
-Open the case and check the documents. If they are missing, ${contactCustomer ? 'continue on the case page; ULINK emails the customer (the customer email is off)' : 'send the customer the request below'}. If they are fine, override the document check.`
-    : contactCustomer
-      // API cases with the customer email switched off (SYSTEM_4 E4-03): ULINK contacts the customer.
-      ? 'ACTION NEEDED — the customer has NOT been emailed. Please contact them about the missing documents below.'
-      : "The customer has been asked for the missing documents below. No action is needed unless they don't reply.";
+Open the case. If the documents are missing, send the customer the draft below from the case page. If a document check found them and they are fine, override the document check.`
+    : "The customer has been asked for the missing documents below. No action is needed unless they don't reply.";
+  const draft = held?.length ? `\n\nDraft to the customer (sent when you release it):\n\n${renderMissingDocuments({ issues }).bodyText}` : '';
   return {
-    subject: `${INTERNAL_SUBJECT_PREFIX}${held?.length ? 'Check before the customer is asked' : contactCustomer ? 'Contact the customer — documents incomplete' : 'Documents incomplete'} — ${ref} — ${issues.length} missing`,
+    subject: `${INTERNAL_SUBJECT_PREFIX}${held?.length ? 'Check before the customer is asked' : 'Documents incomplete'} — ${ref} — ${issues.length} missing`,
     bodyText: `Hi team,
 
 ${intro}
 
 Missing:
-${list}${internalExtras(payload)}
+${list}${draft}${internalExtras(payload)}
 
 ${SIGN_OFF}`,
   };
@@ -310,4 +307,4 @@ function render(taskType, payload) {
   return renderer(payload || {});
 }
 
-module.exports = { render };
+module.exports = { render, INTERNAL_SUBJECT_PREFIX };

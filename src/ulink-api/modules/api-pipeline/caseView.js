@@ -30,6 +30,8 @@ const FIELDS = {
 // are their own step (preparation-review) and stay. A job that joins the pipeline before claim preparation: one entry.
 const BEFORE_PREPARATION = ['api-claim-recognition', 'api-member-verification', 'api-document-checking'];
 const PREPARED = new Set(['api-claim-preparation', 'api-claim-revision']);
+// The jobs that hold a request to the customer for a person (heldEmail), the release endpoint's list too.
+const HOLDS_REQUEST = ['api-document-checking', 'api-material-download', 'api-reply-intake'];
 // The copy of the reviewer lines on the document check result (case-requests refreshRequestLine) is not a new check.
 const isRun = (step) => !step.input?.reviewerChecklist;
 
@@ -53,6 +55,10 @@ function apiCaseView(steps) {
   // The person's claim choices saved after the document check's preview (UAT 17/11): the review page shows them over the
   // preview, which was made before them. Claim preparation uses them already. The latest save holds every choice.
   // The preview's time: the document check's last real run, not a copy of its result (isRun: a request line change).
+  // A request to the customer held for a person (API_REQUEST_REVIEW, owner 2026-12-14): the newest step that holds one.
+  const held = [...steps].filter((s) => s.status === 'DONE' && s.output?.heldEmail && HOLDS_REQUEST.includes(s.job))
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
+  if (held) view.heldRequest = { issues: held.output.heldEmail.payload?.issues || [], heldFor: held.output.email?.payload?.held || [] };
   const saved = latestDone.get('preparation-review');
   const previewAt = lastRun.get('api-document-checking');
   if (saved && previewAt && saved.at > previewAt) view.preparationChoice = stillApplies(saved.output, view);
@@ -77,4 +83,4 @@ function stillApplies(choice, view) {
   };
 }
 
-module.exports = { apiCaseView };
+module.exports = { apiCaseView, HOLDS_REQUEST };

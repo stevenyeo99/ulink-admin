@@ -33,7 +33,7 @@ test('each check gets the pages of the values and documents it looked at', () =>
 
 // A check stored before its label followed the result shows the right label when the case opens.
 test('a stored label follows the result when the case opens; the hold reason needs no "Not met:" for it', () => {
-  const { unsureDocumentPoints } = require('../modules/document-checking/holdForReview');
+  const { heldDocumentPoints } = require('../modules/document-checking/holdForReview');
   const { checklist } = forCasePage({ checklist: [
     { code: 'INVOICE_DATE_INCONSISTENT', label: 'Invoice date(s) are consistent with medical record date', passed: false },
     { code: 'TREATMENT_DATE_INCONSISTENT', label: 'Treatment date is consistent with medical record date', passed: true },
@@ -44,7 +44,7 @@ test('a stored label follows the result when the case opens; the hold reason nee
     'Treatment date is consistent with medical record date',
     'Vitamins / supplements found on the vouchers',
   ]);
-  expect(unsureDocumentPoints({ checklist })).toEqual(['Invoice date(s) are inconsistent with medical record date']);
+  expect(heldDocumentPoints({ passed: false, details: [{ code: 'INVOICE_DATE_INCONSISTENT' }], checklist })).toEqual(['Invoice date(s) are inconsistent with medical record date']);
 });
 
 // Only a decided check changes its label: an undecided or turned-off line keeps the one it was stored with.

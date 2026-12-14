@@ -188,9 +188,11 @@ async function payloadWith(fields, attachments) {
  *  - No ticket yet (first API case email, or a case that started on IMAP): a new outbound ticket -> fd-ticket:<id>.
  *    A member reply to it comes back as a conversation and joins the same case (fetchNewSubmissions).
  *  - To the ticket's requester: a reply in the ticket -> fd-conv:<id>. Freshdesk keeps the ticket subject.
- *  - To anyone else (an internal notice to Ops): a forward of the ticket -> fd-conv:<id>. A reply only ever reaches
- *    the requester, so the requester is read first and an internal notice never goes to the member.
- *    Dev default; ULINK to confirm forward or private note (freshdesk_clarification.md question 6).
+ *  - An internal notice (reply.internal) on a case with a ticket: a private note on the ticket -> fd-conv:<id>. Nobody
+ *    is emailed and the member never sees it (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md). Intake skips private notes.
+ *    With no ticket, it takes the first branch above: an outbound ticket to the internal address, as before.
+ *  - To anyone else: a forward of the ticket -> fd-conv:<id>. A reply only ever reaches the requester, so the
+ *    requester is read first and the email never goes to the member.
  */
 async function sendReply(submission, reply) {
   const body = textToHtml(reply.bodyText);
@@ -223,6 +225,11 @@ async function sendReply(submission, reply) {
     return { messageId: `fd-ticket:${ticket.id}` };
   }
 
+  if (reply.internal) {
+    const note = await freshdesk.post(`/tickets/${ticketId}/notes`, await payloadWith({ body, private: true }, reply.attachments));
+    return { messageId: `fd-conv:${note.id}` };
+  }
+
   const ticket = await freshdesk.get(`/tickets/${ticketId}?include=requester`);
   const requester = (ticket.requester?.email || '').trim().toLowerCase();
   if (!requester) throw new Error(`freshdeskChannel: ticket ${ticketId} has no requester email`);
@@ -252,6 +259,43 @@ async function statusIdOf(name) {
   }
 }
 
+// A draft for the member (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md): the new ticket of an API case waits as
+// JD1-Pending Doc, a claim submission.
+const DRAFT_TICKET_STATUS = 'JD1-Pending Doc';
+const DRAFT_TICKET_TYPE = 'Claim Submission';
+
+/**
+ * Save a request to the member as a draft: a private note, so nobody is emailed. The release later sends the request
+ * with sendReply, as a reply on the same ticket. On the case's ticket; with no ticket yet (an API case), a new ticket
+ * for the member first. That ticket is outbound, so intake never takes it for a new claim, and its description is only
+ * the subject: a member who opens the Freshdesk portal sees nothing of the draft. Returns the message id for the
+ * sender's outbound row: fd-ticket:<id> for a new ticket, fd-conv:<note id> otherwise.
+ * ponytail: if the note fails after a new ticket was made, the next run makes another ticket; clean up by hand.
+ */
+async function saveDraft(submission, draft) {
+  let ticketId = ticketIdOf(submission);
+  let messageId = null;
+  if (!ticketId) {
+    const [email] = splitAddresses(draft.to);
+    if (!email) throw new Error('freshdeskChannel: no recipient for the draft');
+    const ticket = await freshdesk.post('/tickets', {
+      email,
+      subject: draft.subject || '(no subject)',
+      description: textToHtml(draft.subject || '(no subject)'),
+      status: await statusIdOf(DRAFT_TICKET_STATUS),
+      priority: OUTBOUND_TICKET_PRIORITY,
+      type: DRAFT_TICKET_TYPE,
+      source: SOURCE_OUTBOUND_EMAIL,
+      // The release replies on this ticket: from the configured mailbox, as an outbound ticket.
+      ...(Number(config.freshdesk.emailConfigId) > 0 && { email_config_id: Number(config.freshdesk.emailConfigId) }),
+    });
+    ticketId = ticket.id;
+    messageId = `fd-ticket:${ticket.id}`;
+  }
+  const note = await freshdesk.post(`/tickets/${ticketId}/notes`, { body: textToHtml(draft.bodyText), private: true });
+  return { messageId: messageId || `fd-conv:${note.id}` };
+}
+
 /**
  * Set a ticket's status (by name), type (a Type choice) and custom fields (cf_* name -> value). Sends a PUT only for
  * what differs from the live ticket, so a repeat call changes nothing. A null or empty value is left out: it never
@@ -279,4 +323,4 @@ async function updateTicket(ticketId, { status, type, fields = {} }) {
   return Object.keys(change).length ? 'updated' : 'unchanged';
 }
 
-module.exports = { fetchNewSubmissions, sendReply, updateTicket };
+module.exports = { fetchNewSubmissions, sendReply, saveDraft, updateTicket };

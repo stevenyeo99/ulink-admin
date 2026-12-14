@@ -9,7 +9,7 @@ const { getSettings, DEFAULTS } = require('../modules/settings/settings');
 const { vitaminCheck, vitaminRejection } = require('../modules/document-checking/checklist');
 const { buildAssessmentSummary } = require('../modules/assessment-summary/summary');
 const { evaluateStp } = require('../modules/ias-claim-preparation/stpEligibility');
-const { unsureDocumentPoints, unsurePassedPoints } = require('../modules/document-checking/holdForReview');
+const { heldDocumentPoints, unsurePassedPoints } = require('../modules/document-checking/holdForReview');
 
 const vouchers = (...flags) => ({ invoices: { items: flags.map((v) => ({ subtotal: 1000, has_vitamin_or_supplement: v })) } });
 const summaryOf = (item) => buildAssessmentSummary({ documentCheckResult: { passed: true, issues: [], details: [], checklist: [item] } });
@@ -30,7 +30,7 @@ it('reads the vouchers into one checklist line: found, none, or the AI could not
 
 it('is never a missing-document finding, nor an unsure pass that stops the case', () => {
   const result = { passed: true, checklist: [vitaminCheck(vouchers(true))] };
-  expect(unsureDocumentPoints(result)).toEqual([]);
+  expect(heldDocumentPoints(result)).toEqual([]);
   expect(unsurePassedPoints(result)).toEqual([]);
 });
 

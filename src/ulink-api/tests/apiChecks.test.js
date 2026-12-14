@@ -84,19 +84,19 @@ describe('api-document-checking', () => {
     });
   });
 
-  it('marks missing documents incomplete, with the customer email the email flow would send', async () => {
+  it('holds missing documents for a person, with the customer email the email flow would send kept aside', async () => {
     documentEmail.checkCase.mockResolvedValue({
       outcome: 'INCOMPLETE',
       result: { passed: false, issues: ['No Medical Report(s)', 'Missing voucher(s)'], details: [{ issue: 'Missing voucher(s)', reason: 'No voucher page found' }] },
     });
     const result = await documentJob.process({ caseRecord: ready, input });
     expect(result).toMatchObject({
-      nextStatus: 'API_INCOMPLETE',
+      nextStatus: 'API_DOCUMENTS_REVIEW',
       message: expect.stringContaining('No Medical Report(s)'),
       output: {
         documentCheckResult: { issues: ['No Medical Report(s)', 'Missing voucher(s)'] },
-        // Same payload and dedupe key as the email flow's MISSING_DOCUMENTS task.
-        email: {
+        // Same payload and dedupe key as the email flow's MISSING_DOCUMENTS task; sent when a person releases it.
+        heldEmail: {
           taskType: 'MISSING_DOCUMENTS',
           audience: 'customer',
           // The approved wording only — the reason ('No voucher page found') is for the reviewer, not the customer.

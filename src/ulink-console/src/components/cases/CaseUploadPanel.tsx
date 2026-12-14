@@ -6,7 +6,7 @@ import { Button } from '../common/Button';
 import type { CaseDetail } from '../../types/case';
 
 // API cases waiting on documents (ulink-api modules/case-upload UPLOADABLE_STATUSES, SYSTEM_4 E4-04).
-const UPLOADABLE = ['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE'];
+const UPLOADABLE = ['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE', 'API_REQUEST_REVIEW'];
 const MAX_FILES = 10;
 const MAX_BYTES = 20 * 1024 * 1024;
 

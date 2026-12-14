@@ -18,9 +18,9 @@ const { scanIdFor, listScanItems, ownScanIds, materialCount } = require('../api-
 
 const JOB = 'api-console-watch';
 
-// Waiting on documents (owner, Q12): none received, incomplete (suspended in IAS), held for a person's check, and our
-// own upload waiting for the console.
-const WATCHED_STATUSES = ['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE', 'API_DOCUMENTS_UPLOADED', 'API_UPLOAD_NOT_IN_CONSOLE'];
+// Waiting on documents (owner, Q12): none received, incomplete (suspended in IAS), held for a person's check (also a
+// held request to the customer, API_REQUEST_REVIEW), and our own upload waiting for the console.
+const WATCHED_STATUSES = ['API_NO_DOCUMENTS', 'API_CLAIM_SUSPENDED', 'API_DOCUMENTS_REVIEW', 'API_DOCUMENTS_UNSURE', 'API_REQUEST_REVIEW', 'API_DOCUMENTS_UPLOADED', 'API_UPLOAD_NOT_IN_CONSOLE'];
 
 async function processCase({ caseRecord, input }) {
   const scanId = scanIdFor(input['api-claim-intake'].tpaCaseNumber);

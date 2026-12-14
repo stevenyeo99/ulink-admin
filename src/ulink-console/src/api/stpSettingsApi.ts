@@ -28,7 +28,6 @@ export interface StpBlockedBenefit {
 export interface Switches {
   // Human-in-the-loop switches — both off until Ulink decides.
   stpBlockOnReviewPoints: boolean;
-  holdUnsureMissingDocsEmail: boolean;
   // Passed, but the AI unsure: a person confirms first (SYSTEM_4 E4-09).
   holdUnsureDocumentPass: boolean;
   // API cases: the AI unsure of the diagnosis code — a person chooses it before the IAS revision. On by default.
@@ -46,8 +45,6 @@ export interface Switches {
   apiCasesEnabled: boolean;
   // Read new emails (mailbox or Freshdesk, by CHANNEL_DRIVER); off: the inbox step is skipped (SYSTEM_4 E4-02).
   mailboxEnabled: boolean;
-  // API cases: the customer's missing-documents email (SYSTEM_4 E4-03).
-  apiSendMissingDocumentsEmail: boolean;
   // API cases: all policies, only the listed ones (include), or all but the listed ones (exclude); an empty list filters nothing.
   apiPolicyMode: 'all' | 'include' | 'exclude';
   apiPolicyRefNos: string[];

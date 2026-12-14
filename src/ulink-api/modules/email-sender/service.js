@@ -98,6 +98,7 @@ async function sendTask(task) {
     cc,
     to,
     attachments: rendered.attachments,
+    internal: INTERNAL_ONLY_TASK_TYPES.has(task.taskType), // Freshdesk: a private note on the ticket, not an email
   });
 
   await sequelize.transaction(async (transaction) => {

@@ -3,7 +3,7 @@ const { EmailThread, EmailMessage, EmailAttachment, ApiCaseStep } = require('../
 const config = require('../../config');
 const { getStorageAdapter } = require('../../storage');
 const { runApiJob } = require('../api-pipeline/runApiJob');
-const { getSettings } = require('../settings/settings');
+const { heldRequestTeamEmail } = require('../api-pipeline/heldRequest');
 const { prepareUpload, saveUpload, UploadRefused, UPLOADABLE_STATUSES } = require('../case-upload/upload');
 
 // api-reply-intake: API case workflow, member replies (docs/imp/CR/SYSTEM_6/freshdesk/API_MEMBER_REPLY_PLAN.md Phase 1).
@@ -56,9 +56,11 @@ async function reminderFor(caseRecord, replyId) {
     where: { caseId: caseRecord.id, job: ['api-document-checking', 'api-material-download', JOB], status: 'DONE' },
     order: [['createdAt', 'DESC']],
   });
-  const last = asked.find((step) => step.output?.email?.taskType === 'MISSING_DOCUMENTS');
+  // The request as it went out: a held one (owner, 2026-12-14) is the step's heldEmail.
+  const request = (step) => [step.output?.email, step.output?.heldEmail].find((e) => e?.taskType === 'MISSING_DOCUMENTS');
+  const last = asked.map(request).find(Boolean);
   if (!last) return null;
-  return { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: last.output.email.payload, dedupeKey: `reply:${replyId}` };
+  return { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: last.payload, dedupeKey: `reply:${replyId}` };
 }
 
 async function processCase({ caseRecord, input }) {
@@ -95,11 +97,21 @@ async function processCase({ caseRecord, input }) {
   };
 
   if (files.length === 0) {
-    // Nothing new to read: stay waiting, remind the member if documents are missing.
+    // Nothing new to read: the reminder of the missing documents waits for a person (owner, 2026-12-14), and the
+    // release returns the case to where it waits now. No reminder to give: stay waiting.
+    const reminder = await reminderFor(caseRecord, latest.id);
+    if (!reminder) {
+      return { output: { ...output, email: null }, nextStatus: caseRecord.currentStatus, message: `${replies.length} member reply(ies) without new attachments; still waiting` };
+    }
     return {
-      output: { ...output, email: await reminderFor(caseRecord, latest.id) },
-      nextStatus: caseRecord.currentStatus,
-      message: `${replies.length} member reply(ies) without new attachments; still waiting`,
+      output: {
+        ...output,
+        heldEmail: reminder,
+        releaseTo: caseRecord.currentStatus,
+        email: heldRequestTeamEmail(caseRecord, reminder, 'the customer replied without new documents; the reminder waits for you', `reply:${latest.id}`),
+      },
+      nextStatus: 'API_REQUEST_REVIEW',
+      message: `${replies.length} member reply(ies) without new attachments; the reminder waits for a person`,
     };
   }
 
@@ -146,13 +158,7 @@ const job = {
 };
 
 // Replies only come from the mailbox: with it switched off (System settings) or not set up, there is nothing to take, so
-// the pipeline skips this step too — SYSTEM_4 API go-live without an inbox (same reason as email-intake). With the
-// missing-documents email switched off, ULINK handles the member itself (owner decision 1: one switch, both directions).
-const { notConfiguredReason: mailboxNotConfigured } = require('../email-intake/service');
-
-async function notConfiguredReason() {
-  if (!(await getSettings()).apiSendMissingDocumentsEmail) return 'member replies left to ULINK (missing-documents email switched off, System settings)';
-  return mailboxNotConfigured();
-}
+// the pipeline skips this step too — SYSTEM_4 API go-live without an inbox (same reason as email-intake).
+const { notConfiguredReason } = require('../email-intake/service');
 
 module.exports = { run: () => runApiJob(job), job, notConfiguredReason };

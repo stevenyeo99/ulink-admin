@@ -1,6 +1,6 @@
-// Switch "hold the missing-documents email when the AI is unsure" — API cases: an unsure incomplete case
-// waits at API_DOCUMENTS_REVIEW (no customer email, no suspended revision yet); overridden, it is revised
-// as complete (2026-09-29).
+// Every request to the customer for documents waits for a person (owner, 2026-12-14; was the switch
+// "hold the missing-documents email when the AI is unsure") — API cases: an incomplete case waits at
+// API_DOCUMENTS_REVIEW (no customer email, no suspended revision yet); overridden, it is revised as complete.
 
 // A reviewer's own lines (SYSTEM_4 E4-28): none open — no database here.
 jest.mock('../modules/case-requests/requests', () => ({ ...jest.requireActual('../modules/case-requests/requests'), openRequests: jest.fn(async () => []) }));
@@ -24,7 +24,7 @@ const incomplete = (confidence) => ({
 beforeEach(() => jest.clearAllMocks());
 
 it('holds an unsure incomplete case for a person: team told, customer email kept aside', async () => {
-  getSettings.mockResolvedValue({ holdUnsureMissingDocsEmail: true });
+  getSettings.mockResolvedValue({});
   documentChecking.checkCase.mockResolvedValue(incomplete(0.3));
   const result = await documentJob.process({ caseRecord, input });
   expect(result.nextStatus).toBe('API_DOCUMENTS_REVIEW');
@@ -32,14 +32,13 @@ it('holds an unsure incomplete case for a person: team told, customer email kept
   expect(result.output.heldEmail).toMatchObject({ taskType: 'MISSING_DOCUMENTS', audience: 'customer' });
 });
 
-it('switch off, or the AI sure: as before — API_INCOMPLETE and the customer email', async () => {
-  getSettings.mockResolvedValue({ holdUnsureMissingDocsEmail: false });
-  documentChecking.checkCase.mockResolvedValue(incomplete(0.3));
-  expect(await documentJob.process({ caseRecord, input })).toMatchObject({ nextStatus: 'API_INCOMPLETE', output: { email: { taskType: 'MISSING_DOCUMENTS' } } });
-
-  getSettings.mockResolvedValue({ holdUnsureMissingDocsEmail: true });
+it('the AI sure holds too; only a person asking the customer for every finding sends at once', async () => {
+  getSettings.mockResolvedValue({});
   documentChecking.checkCase.mockResolvedValue(incomplete(0.95));
-  expect((await documentJob.process({ caseRecord, input })).nextStatus).toBe('API_INCOMPLETE');
+  expect(await documentJob.process({ caseRecord, input })).toMatchObject({ nextStatus: 'API_DOCUMENTS_REVIEW', output: { heldEmail: { taskType: 'MISSING_DOCUMENTS' } } });
+
+  const asked = { 'api-claim-recognition': { recognizedType: 'ayas_member_claim', extractedFields: { askCustomer: { codes: ['NO_MEDICAL_REPORT'] } } } };
+  expect(await documentJob.process({ caseRecord, input: asked })).toMatchObject({ nextStatus: 'API_INCOMPLETE', output: { email: { taskType: 'MISSING_DOCUMENTS' } } });
 });
 
 // Owner 2026-11-12 (UAT AYA-CL-26034500): only the amount check failed — on to claim preparation (no customer email),
@@ -48,13 +47,13 @@ const amountCheck = { code: 'VOUCHER_AMOUNT_MISMATCH', label: 'Voucher amount', 
 // Vitamins are an information line: failed on the checklist, but not a finding that stops the check (AYA-CL-26041363).
 const vitamins = { code: 'VITAMIN_OR_SUPPLEMENT', label: 'No vitamins', passed: false };
 it('only an amount mismatch (vitamins aside): on to claim preparation, no customer email', async () => {
-  getSettings.mockResolvedValue({ holdUnsureMissingDocsEmail: true });
+  getSettings.mockResolvedValue({});
   documentChecking.checkCase.mockResolvedValue({ outcome: 'INCOMPLETE', result: { passed: false, issues: ['Amounts differ'], details: [{ code: 'VOUCHER_AMOUNT_MISMATCH' }], checklist: [amountCheck, vitamins] } });
   expect(await documentJob.process({ caseRecord, input })).toMatchObject({ nextStatus: 'API_INCOMPLETE', output: { email: null } });
 });
 
-it('an amount mismatch with another finding waits at the document stop, even with the switch off', async () => {
-  getSettings.mockResolvedValue({ holdUnsureMissingDocsEmail: false });
+it('an amount mismatch with another finding waits at the document stop, whatever the confidence', async () => {
+  getSettings.mockResolvedValue({});
   documentChecking.checkCase.mockResolvedValue({
     outcome: 'INCOMPLETE',
     result: { passed: false, issues: ['Amounts differ', 'No medical report'], details: [{ code: 'VOUCHER_AMOUNT_MISMATCH' }, { code: 'NO_MEDICAL_REPORT' }], checklist: [amountCheck, { code: 'NO_MEDICAL_REPORT', label: 'Medical report', passed: false, confidence: 0.95 }] },
@@ -100,7 +99,7 @@ it('a held case a person overrode is revised as documents complete (no suspense)
 });
 
 it('checks an API case with the IAS case number, not the one read from the documents (AYA-CL-26016756)', async () => {
-  getSettings.mockResolvedValue({ holdUnsureMissingDocsEmail: false });
+  getSettings.mockResolvedValue({});
   documentChecking.checkCase.mockResolvedValue({ outcome: 'DOCUMENT_CHECKED', result: { passed: true, issues: [], details: [], checklist: [] } });
   const read = { 'api-claim-recognition': { recognizedType: 'ayas_member_claim', extractedFields: { claim: { insurer_case_number: null, appointment_date: '2026-05-06' } } } };
   await documentJob.process({ caseRecord: { ...caseRecord, tpaCaseNumber: 'AYA-CL-26016756' }, input: read });
@@ -111,7 +110,7 @@ it('checks an API case with the IAS case number, not the one read from the docum
 
 // The document stop shows the claim preparation findings too (UAT 17/11, owner 2026-11-19): a preview, nothing to IAS.
 it('a held case carries the claim preparation preview; a preview that fails never stops the check', async () => {
-  getSettings.mockResolvedValue({ holdUnsureMissingDocsEmail: true, holdUnsureDiagnosis: true, aiConfidenceThreshold: 0.7 });
+  getSettings.mockResolvedValue({ holdUnsureDiagnosis: true, aiConfidenceThreshold: 0.7 });
   documentChecking.checkCase.mockResolvedValue(incomplete(0.3));
   const withMember = { ...input, 'api-member-verification': { iasMemberInfoResponse: { payload: {} }, memberVerifyResult: {} } };
   iasPreparation.checkCase.mockResolvedValue({ isStp: false, claimPrepMeta: { diagnosis: { pick: { diagCode: 'R69' }, defaulted: true }, lines: [] } });

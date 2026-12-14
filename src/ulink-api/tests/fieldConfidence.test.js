@@ -9,7 +9,7 @@ const { Setting } = require('../db/models');
 const { getSettings } = require('../modules/settings/settings');
 const { evaluateDocumentChecks, fieldsReadCheck, formatCheck } = require('../modules/document-checking/checklist');
 const { buildAssessmentSummary } = require('../modules/assessment-summary/summary');
-const { unsureDocumentPoints, unsurePassedPoints } = require('../modules/document-checking/holdForReview');
+const { heldDocumentPoints, unsurePassedPoints } = require('../modules/document-checking/holdForReview');
 
 const sure = (field, page = 'claim.pdf - page 1') => ({ field, confidence: 0.95, reason: 'typed on the claim form', page });
 const fields = ({ evidence = [], voucher = {} } = {}) => ({
@@ -66,7 +66,7 @@ it('an unsure value is an "AI unsure" review point naming the value and its page
   expect(line).toMatchObject({ result: '1 unsure', review: expect.objectContaining({ reason: 'AI unsure' }) });
   expect(line.why).toContain('NRC / passport "12/DAGAYA(N)081441" 55% (handwritten), claim.pdf - page 1');
   expect(unsurePassedPoints({ passed: true, checklist: [read] })).toEqual(['Values read with low confidence: NRC / passport (AI confidence 0.55)']);
-  expect(unsureDocumentPoints({ passed: true, checklist: [read] })).toEqual([]);
+  expect(heldDocumentPoints({ passed: true, checklist: [read] })).toEqual([]);
 
   const allSure = fieldsReadCheck(fields());
   expect(summaryOf([allSure]).reviewPoints).toEqual([]);
@@ -82,14 +82,14 @@ it('voucher lines that do not add up to the voucher total are a format problem',
 describe('code review 2026-10-15', () => {
   const unsureBank = { field: 'bank.bank_account_number', confidence: 0.5, reason: 'handwritten', page: 'claim.pdf - page 2' };
 
-  it('a failed check stays as the rule decided it — a plainly missing item still goes to the customer', () => {
+  it('a failed check stays as the rule decided it — a plainly missing item waits for a person too', () => {
     const f = fields({ evidence: [{ ...unsureBank, field: 'bank.bank_name' }] });
     f.bank = { bank_name: 'KBZ', bank_account_name: null, bank_account_number: null };
     f.claim.total_claim_amount = 99999; // amount check fails too
     const result = evaluateDocumentChecks(f);
     expect(result.checklist.find((i) => i.code === 'VOUCHER_AMOUNT_MISMATCH')).toMatchObject({ passed: false });
     expect(result.checklist.find((i) => i.code === 'VOUCHER_AMOUNT_MISMATCH').usedFields).toBeUndefined();
-    expect(unsureDocumentPoints({ passed: false, checklist: result.checklist.filter((i) => i.code === 'MISSING_BANK_INFO') })).toEqual([]);
+    expect(heldDocumentPoints({ passed: false, checklist: result.checklist.filter((i) => i.code === 'MISSING_BANK_INFO') })).toHaveLength(1);
   });
 
   it('a check that had nothing to compare used no value', () => {

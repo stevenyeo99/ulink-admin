@@ -4,7 +4,7 @@ const { getStorageAdapter } = require('../../storage');
 const { getChannelAdapter } = require('../../channels');
 const freshdesk = require('../../channels/freshdeskClient');
 const { matchOrCreateThread } = require('./threadMatcher');
-const { queueDedupedTask } = require('../shared/emailTaskQueue');
+const { queueDocumentsIncompleteEmail } = require('../document-checking/service');
 const { datePathSegments } = require('../shared/datePathSegments');
 const { extractEmailBodyLinkedDocumentUrls, fetchLinkedDocument } = require('../claim-recognition/linkedDocuments');
 const logger = require('../../utils/logger');
@@ -230,31 +230,25 @@ async function persistSubmission(submission, { repliesOnly = false } = {}) {
 }
 
 /**
- * See NO_ATTACHMENT_REMINDER_STATUSES' comment for why this exists. Reuses the exact same
- * MISSING_DOCUMENTS task type/template/payload shape document-checking already queues —
- * this is a reminder of the same still-outstanding issues, not a new kind of message.
- * The one thing that must differ from document-checking's own queuing call:
- * dedupeKey. document-checking dedupes on the *issue-set signature* (skip re-sending when
- * nothing's changed) — that would be exactly wrong here, since the issues are expected to
- * be unchanged; the point is reminding about them anyway. Keying on the triggering inbound
- * message's own id instead guarantees exactly one reminder per genuinely new no-attachment
- * reply: persistSubmission already dedupes on EmailMessage.externalId before any of this
- * runs, so a given raw email can never reach here twice, and each separate qualifying
- * reply naturally gets its own reminder rather than being suppressed by the last one.
+ * See NO_ATTACHMENT_REMINDER_STATUSES' comment for why this exists. The reminder repeats the same still-outstanding
+ * list, and like every further-documents request it waits for a person (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md):
+ * the case goes back to DOCUMENTS_REVIEW and the team is told (their note carries the draft). The release sends it.
+ * Keyed on the triggering inbound message's id, so each new no-attachment reply tells the team once.
  */
 async function queueNoAttachmentReminder(transaction, caseId, triggeringMessageId) {
-  const caseRecord = await Case.findByPk(caseId, { attributes: ['currentStatus', 'documentCheckResult'], transaction });
+  const caseRecord = await Case.findByPk(caseId, { transaction });
   if (!NO_ATTACHMENT_REMINDER_STATUSES.includes(caseRecord.currentStatus)) return;
 
-  const issues = caseRecord.documentCheckResult?.issues;
-  if (!Array.isArray(issues) || issues.length === 0) return;
+  const result = caseRecord.documentCheckResult;
+  if (!Array.isArray(result?.issues) || result.issues.length === 0) return;
 
-  await queueDedupedTask(transaction, {
-    caseId,
-    taskType: 'MISSING_DOCUMENTS',
-    dedupeKey: triggeringMessageId,
-    payload: { issues },
+  const held = ['the customer replied without new documents; the reminder waits for you'];
+  await Case.update({ currentStatus: 'DOCUMENTS_REVIEW' }, { where: { id: caseId }, transaction });
+  await logEvent(transaction, {
+    caseId, prevStatus: caseRecord.currentStatus, newStatus: 'DOCUMENTS_REVIEW', reasonCode: 'REMINDER_HELD',
+    message: 'The customer replied without new documents; the reminder waits for a person',
   });
+  await queueDocumentsIncompleteEmail(transaction, caseRecord, result, { status: 'DOCUMENTS_REVIEW', held, dedupeKey: `held|reply:${triggeringMessageId}` });
 }
 
 // Why there is no mailbox to read here, or null (SYSTEM_4 E4-02 — API-only go-live has no inbox): the IMAP driver
