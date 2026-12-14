@@ -1,0 +1,39 @@
+{
+  "fields": [
+    { "name": "ticket_type", "choices": ["Claim Submission"] },
+    {
+      "name": "status",
+      "choices": [
+        { "value": "JD1-Pending Doc", "stop_sla_timer": true },
+        { "value": "JD2-Voided", "stop_sla_timer": false },
+        { "value": "JD2-Pending Approval", "stop_sla_timer": false },
+        { "value": "JD3-Approved", "stop_sla_timer": false }
+      ]
+    },
+    { "name": "cf_company_name", "label": "Company Name", "type": "custom_text" },
+    { "name": "cf_policy_holder_name", "label": "Policy Holder Name", "type": "custom_text" },
+    { "name": "cf_policy_number", "label": "Policy Number", "type": "custom_text" },
+    { "name": "cf_claim_number", "label": "Claim Number", "type": "custom_text" },
+    { "name": "cf_ayasompo_case_number", "label": "AYASOMPO Case Number", "type": "custom_text" },
+    { "name": "cf_ayasompo_claim_number", "label": "AYASOMPO Claim Number", "type": "custom_text" },
+    { "name": "cf_claimant_name", "label": "Claimant Name", "type": "custom_text" },
+    { "name": "cf_name_of_the_bank", "label": "Name of the Bank", "type": "custom_text" },
+    { "name": "cf_name_of_bank_account_holder", "label": "Name of Bank account holder", "type": "custom_text" },
+    { "name": "cf_bank_account_number", "label": "Bank Account Number", "type": "custom_text" },
+    { "name": "cf_no_of_documents", "label": "No of Documents", "type": "custom_number" },
+    { "name": "cf_claim_amount", "label": "Claim Amount", "type": "custom_number" },
+    { "name": "cf_approved_claim_amount", "label": "Approved Claim Amount", "type": "custom_number" },
+    { "name": "cf_claim_submitted_date", "label": "Claim Submitted Date", "type": "custom_date" },
+    { "name": "cf_complete_claim_date", "label": "Complete Claim Date", "type": "custom_date" },
+    { "name": "cf_claims_uploaded_date", "label": "Claims Uploaded Date", "type": "custom_date" },
+    { "name": "cf_case_uploaded_by", "label": "Case Uploaded By", "type": "custom_dropdown", "choices": ["STPAI"] },
+    { "name": "cf_case_done_by", "label": "Case Done By", "type": "custom_dropdown", "choices": ["STPAI"] },
+    { "name": "cf_case_approved_by", "label": "Case Approved By", "type": "custom_dropdown", "choices": ["STPAI"] },
+    {
+      "name": "cf_dental_or_vision",
+      "label": "Dental or Vision",
+      "type": "custom_dropdown",
+      "choices": ["Dental Claim", "Vision Claim", "None"]
+    }
+  ]
+}
