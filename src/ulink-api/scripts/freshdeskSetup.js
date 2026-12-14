@@ -8,7 +8,8 @@
 //
 // Safe to run twice. A field that does not exist is created (it must have "label" and "type"). A field that exists
 // only gets the choices it is missing; nothing is renamed, changed or deleted. Freshdesk makes the API name from the
-// label, so a created field whose name differs from "name" stops the run.
+// label, so a created field whose name differs from "name" stops the run. "createLabel" gives a field the label that
+// makes its production API name (cf_member_name from "Member Name"); the script then sets "label".
 
 const fields = require('./freshdeskTicketFields.json').fields;
 const config = require('../config');
@@ -37,13 +38,15 @@ async function main() {
       if (!field.label || !field.type) throw new Error(`${field.name}: not on the account, and has no label or type to create it`);
       console.log(`create  ${field.name} (${field.type})${choices.length ? ` choices: ${choices.map((c) => c.value).join(', ')}` : ''}`);
       if (!APPLY) continue;
+      const createLabel = field.createLabel || field.label;
       const created = await freshdesk.post(BASE, {
-        label: field.label,
-        label_for_customers: field.label,
+        label: createLabel,
+        label_for_customers: createLabel,
         type: field.type,
         ...(choices.length && { choices: choices.map((c, i) => ({ ...c, position: i + 1 })) }),
       });
       if (created.name !== field.name) throw new Error(`created ${created.name} (id ${created.id}), expected ${field.name}`);
+      if (createLabel !== field.label) await freshdesk.put(`${BASE}/${created.id}`, { label: field.label, label_for_customers: field.label });
       console.log(`        id ${created.id}`);
       continue;
     }

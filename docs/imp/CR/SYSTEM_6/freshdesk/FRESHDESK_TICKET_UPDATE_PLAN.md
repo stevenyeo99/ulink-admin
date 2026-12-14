@@ -21,7 +21,7 @@ You set up an account with `src/ulink-api/scripts/freshdeskSetup.js`. It reads t
 | Field | API name | Type | Trial id |
 |---|---|---|---|
 | Company Name | `cf_company_name` | text | 68000850102 |
-| Policy Holder Name | `cf_policy_holder_name` | text | 68000850135 |
+| Policy Holder Name | `cf_member_name` (created as "Member Name", same key as production) | text | 68000850149 |
 | Policy Number | `cf_policy_number` | text | 68000850104 |
 | Claim Number | `cf_claim_number` | text | 68000850105 |
 | AYASOMPO Case Number | `cf_ayasompo_case_number` | text | 68000850106 |
@@ -43,7 +43,7 @@ You set up an account with `src/ulink-api/scripts/freshdeskSetup.js`. It reads t
 
 Statuses added on the trial: JD1-Pending Doc (8, SLA timer stops), JD2-Voided (9), JD2-Pending Approval (10), JD3-Approved (11). Open (2) is the Freshdesk default. Type choice added: Claim Submission (12). Status numbers differ per account, so the code finds a status by its name.
 
-Production gap: the production export (`freshdesk_ticket_fields.md`) has Policy Holder Name as `cf_member_name`, not `cf_policy_holder_name` (owner decision 2026-12-14). Before go-live, ULINK must create `cf_policy_holder_name`, or the code must write `cf_member_name` in production. Production also needs the STPAI choice in the three "By" dropdowns (VD).
+Production check (2026-12-14, live production field list): all 20 fields, the 4 statuses and the Claim Submission type exist in production with the same keys and choice text. Policy Holder Name is `cf_member_name` on both accounts. Only gap: production needs the STPAI choice in the three "By" dropdowns. VD adds it by hand, or `node --env-file=.env.prod scripts/freshdeskSetup.js` adds it (dry run first, `--apply` only with ULINK approval). Production also makes several fields required for agents (for example Console Barcode, LOG Amount), and the trial does not.
 
 The Rules and Phase 1 sections below still describe the demo fields and statuses of the 2nd trial (`dynrtech-help`). A new plan will change them to this list.
 
@@ -109,4 +109,4 @@ No database change and no migration: the step compares with the live ticket.
 | Date | Phase | Note |
 |---|---|---|
 | 2026-12-04 | 1 | Code done: `put` in `channels/freshdeskClient.js`, `updateTicket` in `channels/freshdeskChannel.js`, step `modules/freshdesk-ticket-update/service.js`, three places in `modules/pipeline/service.js`, test `tests/freshdeskTicketUpdate.test.js`. Live test on sample ticket 1: status Open to Member Verify and an amount, a repeat call sent nothing, then back to Open and the amount cleared. The step ran on dev with no email cases: nothing to update. The step does not show on the console workflow graph. For the demo, run single steps with `POST /api/jobs/pipeline/run` and body `{"steps": [...]}`. |
-| 2026-12-14 | 0 | New trial `ulinkassist.freshdesk.com` (3rd). Fields, statuses and type set up from the ULINK requirement with `scripts/freshdeskSetup.js` and `scripts/freshdeskTicketFields.json`, ids in Phase 0. Policy Holder Name is `cf_policy_holder_name` on the trial (owner decision), `cf_member_name` in production. Next: a plan to change the step to the new fields and statuses. |
+| 2026-12-14 | 0 | New trial `ulinkassist.freshdesk.com` (3rd). Fields, statuses and type set up from the ULINK requirement with `scripts/freshdeskSetup.js` and `scripts/freshdeskTicketFields.json`, ids in Phase 0. Policy Holder Name changed to `cf_member_name` on the trial to match production (owner decision). Next: a plan to change the step to the new fields and statuses. |

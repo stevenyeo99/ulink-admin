@@ -11,7 +11,7 @@
       ]
     },
     { "name": "cf_company_name", "label": "Company Name", "type": "custom_text" },
-    { "name": "cf_policy_holder_name", "label": "Policy Holder Name", "type": "custom_text" },
+    { "name": "cf_member_name", "label": "Policy Holder Name", "createLabel": "Member Name", "type": "custom_text" },
     { "name": "cf_policy_number", "label": "Policy Number", "type": "custom_text" },
     { "name": "cf_claim_number", "label": "Claim Number", "type": "custom_text" },
     { "name": "cf_ayasompo_case_number", "label": "AYASOMPO Case Number", "type": "custom_text" },
