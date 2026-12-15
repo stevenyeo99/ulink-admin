@@ -13,6 +13,10 @@ jest.mock('../db/models', () => {
   };
 });
 jest.mock('../modules/document-checking/service', () => ({ releaseMissingDocumentsEmail: jest.fn().mockResolvedValue(true) }));
+// The released request goes out at once (owner, 2026-12-15), under its pipeline step's lock.
+jest.mock('../jobs/jobLock', () => ({ acquire: jest.fn(async () => true), release: jest.fn(async () => {}) }));
+jest.mock('../modules/email-sender/service', () => ({ run: jest.fn(async () => ({ processed: 1, errors: [] })) }));
+jest.mock('../modules/freshdesk-ticket-update/service', () => ({ run: jest.fn(async () => ({})), notConfiguredReason: () => null }));
 const mockSettings = {};
 jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn(async () => mockSettings), lastReadSettings: () => mockSettings }));
 
@@ -72,6 +76,27 @@ describe('send the request to the customer (held email)', () => {
     const res = await call(releaseMissingDocuments, { comment: 'Checked page 3 — no medical report' });
     expect(res.body).toEqual({ caseId: 'case-1', currentStatus: 'INCOMPLETE' });
     expect(releaseMissingDocumentsEmail).toHaveBeenCalledWith(expect.objectContaining({ id: 'case-1' }), 'Ops (ops1)', 'Checked page 3 — no medical report');
+  });
+
+  it('email case: the request goes out at once, then the Freshdesk ticket follows; a busy step is left to the pipeline', async () => {
+    const jobLock = require('../jobs/jobLock');
+    const sender = require('../modules/email-sender/service');
+    const ticketUpdate = require('../modules/freshdesk-ticket-update/service');
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    Case.findByPk.mockResolvedValue({ id: 'case-1', source: 'EMAIL', currentStatus: 'DOCUMENTS_REVIEW' });
+    await call(releaseMissingDocuments, { comment: 'Checked page 3 — no medical report' });
+    await settle();
+    expect(sender.run).toHaveBeenCalledWith({ taskTypes: ['MISSING_DOCUMENTS'], caseIds: ['case-1'] });
+    expect(ticketUpdate.run).toHaveBeenCalled();
+    expect(jobLock.acquire.mock.calls.map(([lock]) => lock)).toEqual(['email-sender-document-checking', 'freshdesk-ticket-update']);
+    expect(jobLock.release).toHaveBeenCalledTimes(2);
+
+    jest.clearAllMocks();
+    jobLock.acquire.mockResolvedValueOnce(false); // the pipeline's sender step is running: it sends the request
+    await call(releaseMissingDocuments, { comment: 'Checked page 3 — no medical report' });
+    await settle();
+    expect(sender.run).not.toHaveBeenCalled();
+    expect(ticketUpdate.run).toHaveBeenCalled();
   });
 
   it('API case: the comment is in the case history and on the review step', async () => {

@@ -708,6 +708,27 @@ async function retryCase(req, res) {
   return res.json({ caseId: caseRecord.id, previousStatus: prevStatus, currentStatus: action.target });
 }
 
+// The released request goes out now, not on the next pipeline run (owner, 2026-12-15), and the Freshdesk ticket follows
+// (JD1-Pending Doc). Each part takes the lock of its own pipeline step, so it never runs beside it: a busy lock leaves
+// that part to the next pipeline run. The email review lane cannot do it: INCOMPLETE waits for the customer, so a marked
+// case there leaves the lane before any round.
+async function sendReleasedEmailNow(caseId) {
+  const jobLock = require('../../jobs/jobLock');
+  const ticketUpdate = require('../../modules/freshdesk-ticket-update/service');
+  const parts = [
+    ['email-sender-document-checking', () => require('../../modules/email-sender/service').run({ taskTypes: ['MISSING_DOCUMENTS'], caseIds: [caseId] })],
+    ...(ticketUpdate.notConfiguredReason() ? [] : [['freshdesk-ticket-update', () => ticketUpdate.run()]]),
+  ];
+  for (const [lock, work] of parts) {
+    if (!(await jobLock.acquire(lock))) continue;
+    try {
+      await work();
+    } finally {
+      await jobLock.release(lock);
+    }
+  }
+}
+
 /**
  * POST /api/cases/:id/release-missing-documents — every request to the customer for documents waits for a person
  * (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md): the person read it, and the customer gets it now. Email case
@@ -731,6 +752,7 @@ async function releaseMissingDocuments(req, res) {
       return res.status(409).json({ error: { message: 'The case changed while you were reviewing it. Reload the page and check again.', status: 409 } });
     }
     logger.info('Missing-documents email released', { caseId: caseRecord.id, username: req.user.username });
+    sendReleasedEmailNow(caseRecord.id).catch((error) => logger.error('Released email not sent at once (the pipeline sends it)', { caseId: caseRecord.id, error: error.message }));
     return res.json({ caseId: caseRecord.id, currentStatus: 'INCOMPLETE' });
   }
 

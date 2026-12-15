@@ -24,7 +24,8 @@ const REFRESH = ['case', 'cases', 'review-queue', 'cases-overview', 'approvals',
 // 2026-11-16): no Add line / Comment / Save here, and no Remove (it needs that save); the lines already asked keep Done.
 // pendingLines: with addLines false, the new lines added elsewhere and not saved yet — the draft shows them at once.
 // draftClosed: the email draft starts closed (review page, owner 2026-11-16).
-export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pendingLines = [], draftClosed = false }: { caseId: string; requests: RequestsInfo; addLines?: boolean; pendingLines?: string[]; draftClosed?: boolean }) {
+// markedOk: the checklist items being marked OK on the review page: the draft leaves them out at once (owner, 2026-12-15).
+export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pendingLines = [], draftClosed = false, markedOk = [] }: { caseId: string; requests: RequestsInfo; addLines?: boolean; pendingLines?: string[]; draftClosed?: boolean; markedOk?: string[] }) {
   const queryClient = useQueryClient();
   const refresh = () => REFRESH.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
   const [newRows, setNewRows] = useState<string[]>(() => (requests.open.length ? [] : ['']));
@@ -48,11 +49,11 @@ export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pend
     onSuccess: () => { setDoneId(null); setDoneComment(''); refresh(); },
   });
 
-  if (!isSuperAdmin() || (!requests.allowed && !requests.open.length)) return <EmailDraftPanel caseId={caseId} lines={null} closed={draftClosed} />;
+  if (!isSuperAdmin() || (!requests.allowed && !requests.open.length)) return <EmailDraftPanel caseId={caseId} lines={null} closed={draftClosed} markedOk={markedOk} />;
   // Nothing asked yet and lines are added elsewhere: the draft alone.
   // The draft's reviewer lines: null = the saved ones; else the saved ones and the new ones.
   const draftLines = addLines ? lines : pendingLines.length ? [...requests.open.map((r) => r.text), ...pendingLines] : null;
-  if (!addLines && !requests.open.length) return <EmailDraftPanel caseId={caseId} lines={draftLines} closed={draftClosed} />;
+  if (!addLines && !requests.open.length) return <EmailDraftPanel caseId={caseId} lines={draftLines} closed={draftClosed} markedOk={markedOk} />;
 
   return (
     <>
@@ -130,7 +131,7 @@ export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pend
         )}
       </section>
 
-      <EmailDraftPanel caseId={caseId} lines={draftLines} closed={draftClosed} />
+      <EmailDraftPanel caseId={caseId} lines={draftLines} closed={draftClosed} markedOk={markedOk} />
     </>
   );
 }
@@ -140,15 +141,18 @@ export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pend
  * items and the reviewer lines being edited. Copy only — the system never sends it.
  */
 // lines: the reviewer lines being edited; null = the open ones saved.
-function EmailDraftPanel({ caseId, lines, closed = false }: { caseId: string; lines: string[] | null; closed?: boolean }) {
+function EmailDraftPanel({ caseId, lines, closed = false, markedOk = [] }: { caseId: string; lines: string[] | null; closed?: boolean; markedOk?: string[] }) {
   // Asked again a moment after the lines stop changing, not on every key.
-  const key = JSON.stringify(lines);
+  const key = JSON.stringify([lines, markedOk]);
   const [settled, setSettled] = useState(key);
   useEffect(() => {
     const t = setTimeout(() => setSettled(key), 400);
     return () => clearTimeout(t);
   }, [key]);
-  const { data, isError } = useQuery({ queryKey: ['email-draft', caseId, settled], queryFn: () => getEmailDraft(caseId, JSON.parse(settled) as string[] | null) });
+  const { data, isError } = useQuery({ queryKey: ['email-draft', caseId, settled], queryFn: () => {
+    const [settledLines, settledOk] = JSON.parse(settled) as [string[] | null, string[]];
+    return getEmailDraft(caseId, settledLines, settledOk);
+  } });
   const [copied, setCopied] = useState(false);
 
   if (isError) return <p className="mb-6 text-sm text-red-600">Could not build the email draft.</p>;

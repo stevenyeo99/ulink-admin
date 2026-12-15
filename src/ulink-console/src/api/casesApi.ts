@@ -178,8 +178,9 @@ export function markRequestDone(id: string, requestId: string, comment: string):
 
 // The customer email as it would read now, to copy (SYSTEM_4 E4-29). lines: the reviewer lines being edited.
 // lines null: the open ones saved.
-export function getEmailDraft(id: string, lines: string[] | null): Promise<EmailDraft> {
-  return request(`/api/cases/${id}/email-draft`, { method: 'POST', body: JSON.stringify(lines ? { lines } : {}) });
+// markedOk: the checklist items being marked OK, not saved yet: the draft leaves them out.
+export function getEmailDraft(id: string, lines: string[] | null, markedOk: string[] = []): Promise<EmailDraft> {
+  return request(`/api/cases/${id}/email-draft`, { method: 'POST', body: JSON.stringify({ ...(lines ? { lines } : {}), ...(markedOk.length ? { markedOk } : {}) }) });
 }
 
 // casesController.js::resetCase. Fails with 409 if the case already has a real IAS claimNo.

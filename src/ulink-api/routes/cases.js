@@ -668,14 +668,15 @@ router.post('/:id/requests/:requestId/done', requireRole('super_admin'), require
  *     summary: The customer missing-documents email as it would read now, to copy — system and reviewer checklists (SYSTEM_4 E4-29)
  *     description: >
  *       Read-only, never sends. The approved template with the open system items (none once passed or overridden) and
- *       the reviewer lines — those in the body (being edited) or, left out, the open ones saved. Any logged-in user.
+ *       the reviewer lines — those in the body (being edited) or, left out, the open ones saved. markedOk: the checklist
+ *       items being marked OK on the review page, not saved yet; the draft leaves them out. Any logged-in user.
  *     parameters:
  *       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
  *     requestBody:
  *       required: false
  *       content:
  *         application/json:
- *           schema: { type: object, properties: { lines: { type: array, maxItems: 10, items: { type: string, maxLength: 300 } } } }
+ *           schema: { type: object, properties: { lines: { type: array, maxItems: 10, items: { type: string, maxLength: 300 } }, markedOk: { type: array, maxItems: 50, items: { type: string, maxLength: 300 } } } }
  *     responses:
  *       200: { description: "{ system: [item], reviewer: [line], text: string | null }" }
  *       400: { description: Too many / too long lines }

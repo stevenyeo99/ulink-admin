@@ -45,6 +45,8 @@ Known limits:
 
 Rule (owner, 2026-12-14): a request that the system writes goes to the member only after a person releases it with the existing console button (`POST /api/cases/:id/release-missing-documents`, comment required). The console already shows the draft text (`modules/case-requests/emailDraft.js`). A request that a person writes (*Ask the customer*, *Save and request*) is already a person's decision, so it goes out as today.
 
+Update (owner, 2026-12-15): the release sends at once. The case page release sends the email and updates the Freshdesk ticket (JD1-Pending Doc) right after the click, under the locks of their pipeline steps. In the Review workspace, *Ask the customer* on every failed item makes the save the release: the email review lane sends the email and then updates the ticket. The draft drops an item marked OK before the save. The Review queue reason for a held request is *Request to send*.
+
 The system writes a request in these places. Each one must hold the request.
 
 | Flow | Source | Today | New |

@@ -46,6 +46,11 @@ export function ReviewWorkspacePage() {
   const [pendingCorrections, setPendingCorrections] = useState<PendingCorrections>({ items: [], notReady: 0, lines: [], asks: [], allDecided: true, openLabels: [], firstOpenKey: null });
   // New request lines typed in the findings, not saved yet: the email draft shows them at once.
   const [newRequestLines, setNewRequestLines] = useState<string[]>([]);
+  // Checklist items being marked OK, not saved yet: the email draft leaves them out at once (owner, 2026-12-15).
+  const markedOk = useMemo(
+    () => pendingCorrections.items.filter((c) => 'passed' in c && c.passed === true).map((c) => c.item),
+    [pendingCorrections.items],
+  );
   // What the last save did, so the reviewer sees it after its panel goes away (the case moved on).
   const [saved, setSaved] = useState<string | null>(null);
   // A new findings panel after the one save at the document stop: its decisions were saved by the claim panel.
@@ -285,7 +290,7 @@ export function ReviewWorkspacePage() {
           {isSuperAdmin() && <CaseOverridePanel key={`override-${id}`} caseRecord={caseRecord} override={override} summary={assessmentSummary} onSaved={setSaved} heldActions={false} closed />}
           {/* Each finding is corrected in place (Edit / Mark OK / Mark wrong); here only the corrections made so far. */}
           <CaseCorrectionPanel key={`corrections-${id}`} caseId={id} corrections={corrections} />
-          <ReviewerChecklistPanel key={`requests-${id}`} caseId={id} requests={requests} addLines={!linesInFindings} pendingLines={newRequestLines} draftClosed />
+          <ReviewerChecklistPanel key={`requests-${id}`} caseId={id} requests={requests} addLines={!linesInFindings} pendingLines={newRequestLines} draftClosed markedOk={markedOk} />
         </section>
       </div>
     </div>

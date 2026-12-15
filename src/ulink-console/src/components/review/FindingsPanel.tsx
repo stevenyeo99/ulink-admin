@@ -341,6 +341,10 @@ export function FindingsPanel({
   // Every open finding decided before the save (4.8), at the member and document review stops.
   const decideAll = canCorrect && /(MEMBER_REVIEW_REQUIRED|DOCUMENTS_REVIEW|DOCUMENTS_UNSURE)$/.test(status);
   const askKey = (f: Finding) => `${f.key}|ask`;
+  // The save is the release (owner, 2026-12-15): every failed item asked of the customer or marked OK, so the check run
+  // after the save sends the request with the asked items only, with no second hold (corrections.js askCovers).
+  const markedOkNow = (f: Finding) => Object.entries(drafts).some(([k, d]) => (k === f.key || k.startsWith(`${f.key}|`))
+    && !d.ask && d.option.kind === 'verdict' && d.passed === true && !draftProblem(d));
 
   // What the reviewer can do on one open finding (4.1). Nothing possible: "No action here", never a blocker (4.8.3).
   const actionsOf = (f: Finding) => {
@@ -546,6 +550,7 @@ export function FindingsPanel({
   const firstOpen = toDecide.find((f) => !hasDecision(f));
   const allDecided = !decideAll || decidedCount >= needDecision;
   const changes = pending.length + newLines.length;
+  const sendsRequest = canAskHere && asks.length > 0 && failed.every((f) => readyAt(askKey(f)) || markedOkNow(f));
   // The decisions not saved yet, for a save below (the claim panel): after allDecided, which it passes up.
   useEffect(() => {
     onPendingChange?.({
@@ -760,12 +765,17 @@ export function FindingsPanel({
                           {pending.map((d) => <li key={`${d.ask ? 'ask' : d.option.kind}:${d.option.item}`}>{draftLine(d)}</li>)}
                           {newLines.map((l) => <li key={`line:${l}`}>New request line: {l}</li>)}
                         </ul>
-                        <p className="mt-3">The case is checked again on the next pipeline run. Each decision is logged with your name and reason.</p>
+                        <p className="mt-3">
+                          {sendsRequest
+                            ? 'The case is checked again at once, then the customer gets the request for the items you asked for. The items you marked OK are left out.'
+                            : 'The case is checked again at once.'}{' '}
+                          Each decision is logged with your name and reason.
+                        </p>
                       </div>
                     </AlertDialog.Description>
                     <div className="mt-4 flex justify-end gap-2">
                       <AlertDialog.Cancel asChild><Button variant="ghost">Back</Button></AlertDialog.Cancel>
-                      <Button disabled={saveAll.isPending} onClick={() => saveAll.mutate()}>{saveAll.isPending ? 'Saving…' : 'Save all and check again'}</Button>
+                      <Button disabled={saveAll.isPending} onClick={() => saveAll.mutate()}>{saveAll.isPending ? 'Saving…' : sendsRequest ? 'Save and send the request to the customer' : 'Save all and check again'}</Button>
                     </div>
                     {saveAll.isError && <p className="mt-3 text-sm text-red-600">{(saveAll.error as Error).message}</p>}
                   </AlertDialog.Content>

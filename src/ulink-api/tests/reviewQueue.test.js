@@ -11,6 +11,14 @@ it('queues a needs-review status even without assessment points, with a reason f
   expect(queueEntry('MEMBER_REVIEW_REQUIRED', {})).toMatchObject({ reason: 'Data mismatch' });
 });
 
+it('queues a held request to the customer as a request to send, not as the AI unsure (owner, 2026-12-15)', () => {
+  for (const status of ['DOCUMENTS_REVIEW', 'API_DOCUMENTS_REVIEW', 'API_REQUEST_REVIEW']) {
+    expect(queueEntry(status, {})).toMatchObject({ reason: 'Request to send' });
+  }
+  // An unsure point on the same case does not hide the request: sending it is what the person does there.
+  expect(queueEntry('DOCUMENTS_REVIEW', unsureDiagnosis)).toMatchObject({ reason: 'Request to send', reasons: ['Request to send', 'AI unsure'] });
+});
+
 it('queues an IAS rejection as a system issue', () => {
   expect(queueEntry('CLAIM_SUBMIT_FAILED', {})).toMatchObject({ reason: 'System issue', check: expect.stringContaining('IAS rejected') });
 });

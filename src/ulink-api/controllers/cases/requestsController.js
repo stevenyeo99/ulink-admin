@@ -166,7 +166,11 @@ async function getEmailDraft(req, res) {
     if (checked.error) return res.status(400).json({ error: { message: checked.error, status: 400 } });
     lines = checked.lines;
   }
-  return res.json(await emailDraft(caseRecord, lines));
+  const { markedOk = [] } = req.body || {};
+  if (!Array.isArray(markedOk) || markedOk.length > 50 || markedOk.some((item) => typeof item !== 'string' || item.length > 300)) {
+    return res.status(400).json({ error: { message: 'markedOk must be a list of checklist items.', status: 400 } });
+  }
+  return res.json(await emailDraft(caseRecord, lines, markedOk));
 }
 
 module.exports = { requestInformation, markRequestDone, getEmailDraft };

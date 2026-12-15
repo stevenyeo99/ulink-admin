@@ -1,0 +1,122 @@
+# Freshdesk CR test plan
+
+This file tracks the end-to-end tests of the Freshdesk CR (`docs/imp/freshdesk/20261214_Freshdesk_Requirement.md`). This round covers two parts only: the Freshdesk integration (ticket custom fields and statuses) and the release of email drafts. We run one test at a time, in the order of the table. After each run, update its row: status, date and the result in a few words. Put the details of a run under its test below.
+
+Status values: `Not run`, `In progress`, `Pass`, `Fail`, `Blocked` (waiting for something outside the test).
+
+Environment: dev API with `CHANNEL_DRIVER=freshdesk`, the Freshdesk trial `ulinkassist`, IAS staging, and LM Studio for the AI reading.
+
+Sample claim subject (fixed format, the policy is the second `[ ]` value):
+
+```
+AYA SOMPO - Reimbursement Claim Submission [IRRAWADDY GREEN TOWERS LIMITED] [AYA/YGN/AYH/25000570] [Kaung Nyan Linn] CRM:0001032
+```
+
+## Status
+
+| # | Test | Checks | Status | Date | Result |
+|---|------|--------|--------|------|--------|
+| 1 | Email policy list: Only these policies | Intake | Pass | 2026-12-15 | Ticket 7 became a case. Tickets 8 and 9 skipped with the right reasons. |
+| 2 | Email missing documents | Draft as private note, release as reply, JD1-Pending Doc, form fields, Open on customer reply | Pass | 2026-12-15 | Retest after a reset: the draft dropped the item marked OK, the customer was asked only for the medical report, ticket 10 at JD1-Pending Doc. A customer reply set it to Open. |
+| 3 | Email STP claim | All custom fields, JD2-Pending Approval, Claim Number, JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Not run | | |
+| 4 | Email member check fails | JD2-Voided, team notice as private note | Not run | | |
+| 5 | A status that Ops set by hand | The pipeline does not overwrite it | Not run | | |
+| 6 | API missing documents | New draft ticket at JD1-Pending Doc, release replies on the same ticket | Not run | | |
+| 7 | Email non-STP claim approved by JD3 | JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Not run | | |
+
+Not in this round: the "All policies except these" mode, the claims group filter, the rejection amounts, the API claim with no images, the API approval job, and separate API and email policy lists.
+
+## Before the tests
+
+- When the customer replies, a Freshdesk automation reopens the ticket (Open). Test 2 needs it.
+- `API_CASE_CUSTOMER_EMAIL` is a different address from `INTERNAL_REVIEW_EMAIL`. Test 6 needs it.
+- A person with JD3 access can approve claims in IAS staging. Test 7 needs it.
+- Each test email goes from the member mailbox to `support@ulinkassist.freshdesk.com`, with the claim documents attached as files, not as links.
+- The member in the claim documents exists in IAS staging, so the member check passes (tests 2, 3 and 7).
+
+## Test 1: Email policy list, Only these policies
+
+Setup:
+
+1. Console, System settings, "Email cases: which policies": choose "Only these policies", enter `AYA/YGN/AYH/25000570`, and save.
+2. Send three emails:
+   - Ticket A (allowed): `AYA SOMPO - Reimbursement Claim Submission [IRRAWADDY GREEN TOWERS LIMITED] [AYA/YGN/AYH/25000570] [Kaung Nyan Linn] CRM:0001032`, with the real claim documents.
+   - Ticket B (another policy): the same subject with `[AYA/YGN/AYH/25000571]`.
+   - Ticket C (not in the format): `Claim for Kaung Nyan Linn`.
+3. Dev has no `FRESHDESK_GROUP_ID`, so intake reads every new ticket of the last 24 hours. Any group is fine for this test.
+
+Run (dev, API on port 3088, `CHANNEL_DRIVER=freshdesk`):
+
+```
+curl -X POST http://127.0.0.1:3088/api/jobs/email-intake/run
+```
+
+The call returns at once. The run result is in the API server log, in the line `Job email-intake finished`, with `processed` and `skippedPolicyTickets`.
+
+Expected:
+
+- Ticket A becomes a case at `READY_FOR_DOCUMENT_READING`.
+- Ticket B is no case. The run result lists it in `skippedPolicyTickets`: "policy AYA/YGN/AYH/25000571 not allowed".
+- Ticket C is no case. The run result lists it: "subject not in the claim format".
+- Tickets B and C stay in Freshdesk unchanged.
+
+Result (2026-12-15, run at 09:00 UTC): Pass for the policy list.
+
+- Ticket 7 (policy `AYA/YGN/AYH/25000570`) became case `30480361-ea11-4d16-b043-e8587a35cdff`.
+- The run log listed ticket 8 as "policy AYA/YGN/AYH/25000571 not allowed" and ticket 9 as "subject not in the claim format (no policy in the second [ ])". Neither became a case.
+- The three tickets had no file attachments in Freshdesk. The ticket 7 body had document links, but their download links expired on 2026-11-21 (403). So the case stays at `EMAIL_RECEIVED`, waiting for the customer. This is correct behavior, not a policy list fault.
+- Test 2 reuses this case: a reply on ticket 7 with documents attached moves it to `READY_FOR_DOCUMENT_READING`.
+
+## Test 2: Email missing documents
+
+Setup:
+
+1. Reply on ticket 7 from the member mailbox. Attach the claim documents as files, but leave out one required document, for example the invoice.
+2. Make sure that LM Studio runs on dev.
+
+Run (dev): the email pipeline, from intake to the Freshdesk ticket update. Claude runs it and reads the case.
+
+Expected before the release:
+
+- The case goes through reading and the member check, then stops at `INCOMPLETE`.
+- The request for the missing document is a private note on ticket 7. The customer gets nothing.
+- The team email carries the same draft.
+- Ticket 7 gets its custom fields: the ticket type and the values from the claim form.
+
+Release: open the case page on the console and release the request.
+
+Expected after the release:
+
+- The customer gets the request as a reply on ticket 7.
+- The ticket status changes to JD1-Pending Doc.
+- If the customer replies, the Freshdesk automation sets the ticket to Open.
+- If the reply carries the missing document, the case goes back to reading.
+
+Result (2026-12-15): a new claim, not a reply on ticket 7. The dev database was emptied before this run.
+
+Before the release (pipeline run `143b5af0`, 09:22 to 09:25 UTC): pass.
+
+- Ticket 10 (`[AYA/YGN/AYH/25000660] [Su Yin Mon]`, two PDF files) became case `c860cafe-25ef-4412-84e0-c63c928a0fd9`.
+- Reading and the member check passed. The document check found "No Medical Report(s)" and the delegation letter (the bank account holder U Thiha is not the claimant). The case stops at `DOCUMENTS_REVIEW` (Check before emailing customer), with the request held.
+- The customer got only the "Claim received" reply on ticket 10. The request for documents is a private note ("the customer has NOT been asked yet"). The team email went out (`DOCUMENTS_INCOMPLETE`).
+- Ticket 10: type Claim Submission, status Open. Custom fields filled: company, policy number, AYASOMPO case number and claim number, claimant, bank name, account holder and number, claim amount 59500, submitted date, dental or vision, member name.
+
+After the release (Review workspace, new release path, 11:26 to 11:37 UTC): the path works, but the decisions landed on the wrong items.
+
+- The save at 11:26 sent the case to the document check through the email review lane. The AI check took about 11 minutes. At 11:37 the case moved to `INCOMPLETE`. Within 5 seconds, the customer got a public reply on ticket 10, the team got a private note, and ticket 10 moved to JD1-Pending Doc. So the release at once and the ticket update work.
+- Planned: Mark OK on the delegation letter, Ask the customer on the medical report.
+- Saved: Mark OK on "No Medical Report(s)" with the reason "Bank account holder is the claimant's spouse, accepted", and Ask the customer on the delegation letter with the reason "No medical report in the two PDFs". Each reason belongs to the other item.
+- Result: the customer was asked only for the delegation letter, and the missing medical report was marked OK.
+- Open: find out whether the two decisions were entered on the other cards, or whether the Review workspace attached them to the wrong items. Then run the test again on a new case.
+
+Retest after a reset (12:41 to 12:54 UTC): pass.
+
+- The reset cleared the earlier decisions. The pipeline read the case again and held it at `DOCUMENTS_REVIEW` with the same two items, and a new private note went on ticket 10.
+- Saved at 12:45: Mark OK on the delegation letter ("Bank account holder is the claimant's spouse, accepted") and Ask the customer on "No Medical Report(s)". Each decision is on its own item, so the first run was an entry on the other cards, not a fault in the Review workspace.
+- At 12:53 the check run by the email review lane moved the case to `INCOMPLETE`. Within 7 seconds, the customer got a reply on ticket 10 that asks only for the medical report, the team got its note, and ticket 10 was set to JD1-Pending Doc.
+
+Customer reply (13:17 UTC): pass.
+
+- The member replied on ticket 10 without files ("I will send the medical report tomorrow").
+- The trial's active rule "Automatically reopen tickets when the customer responds" set ticket 10 from JD1-Pending Doc to Open. The rule reopens any ticket that is not Resolved, Closed or Assigned to AI Agent.
+- The next pipeline run stored the reply and held a reminder at `DOCUMENTS_REVIEW` (`REMINDER_HELD`), with the team note. The case is back in the Review queue as *Request to send*. Ticket 10 stays Open, because the held status sets no ticket status.

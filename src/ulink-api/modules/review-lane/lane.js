@@ -35,6 +35,12 @@ const LANES = {
     jobs: ['member-verification', 'document-checking', 'console-upload', 'ias-claim-preparation', 'ias-claim-creation'],
     steps: () => require('../pipeline/service').STEPS,
     sender: { name: 'email-sender', run: (caseIds) => require('../email-sender/service').run({ caseIds }) },
+    // After the emails, the Freshdesk ticket follows at once (a released request: JD1-Pending Doc, owner 2026-12-15).
+    after: {
+      name: 'freshdesk-ticket-update',
+      skip: () => Boolean(require('../freshdesk-ticket-update/service').notConfiguredReason()),
+      run: () => require('../freshdesk-ticket-update/service').run(),
+    },
   },
 };
 const lane = (source) => LANES[source] || LANES.API;
@@ -72,6 +78,9 @@ async function round(source, first) {
   await jobLock.touch(config.lock);
   const moved = (await Case.findAll({ where: { source, updatedAt: { [Op.gte]: startedAt } }, attributes: ['id'] })).map((c) => c.id);
   await runStep(run.id, `review:${config.sender.name}`, { run: () => config.sender.run(moved) }, sequence, { lockName: config.sender.name });
+  if (config.after && !config.after.skip()) {
+    await runStep(run.id, `review:${config.after.name}`, { run: config.after.run }, sequence + 1, { lockName: config.after.name });
+  }
   const failed = await PipelineRunStep.count({ where: { pipelineRunId: run.id, status: 'FAILED' } });
   await run.update({ status: failed ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED', finishedAt: new Date() });
   return run;
