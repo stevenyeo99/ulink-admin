@@ -10,6 +10,8 @@ const MAX_429_RETRIES = 3;
 const MAX_RETRY_WAIT_SECONDS = 120;
 const REQUEST_TIMEOUT_MS = 30000;
 const POST_TIMEOUT_MS = 120000;
+// An attachment download on a slow link can take a minute for 1 MB (ticket 11, 2026-12-15).
+const DOWNLOAD_TIMEOUT_MS = 120000;
 
 function isConfigured() {
   return Boolean(config.freshdesk.domain && config.freshdesk.apiKey);
@@ -64,7 +66,7 @@ async function getAllPages(path) {
 
 // Download one attachment. The attachment_url is a signed link that expires, so it gets no API key.
 async function download(url) {
-  const response = await fetchWithRetry(url, {}, REQUEST_TIMEOUT_MS);
+  const response = await fetchWithRetry(url, {}, DOWNLOAD_TIMEOUT_MS);
   if (!response.ok) throw new Error(`Freshdesk attachment download failed with status ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
 }
