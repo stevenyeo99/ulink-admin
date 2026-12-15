@@ -1,4 +1,5 @@
 const { laneWhere, laneOrder } = require('../review-lane/marker');
+const { submitAmounts } = require('../shared/iasAmounts');
 const { sequelize, Case, CaseEvent } = require('../../db/models');
 const config = require('../../config');
 const { submitClaim } = require('./iasClaimClient');
@@ -81,7 +82,8 @@ async function persistOutcome(caseRecord, outcome) {
     if (response.success === true) {
       const claimNo = response.payload?.claimNo ?? null;
       await Case.update(
-        { currentStatus: 'CLAIM_CREATED', claimNo, iasClaimResult: response },
+        // STP: IAS validated and approved it at submit, so its answer holds the amounts. Non-STP: ias-claim-approval.
+        { currentStatus: 'CLAIM_CREATED', claimNo, iasClaimResult: response, ...(caseRecord.isStp === true ? submitAmounts(response) : {}) },
         { where: { id: caseRecord.id }, transaction }
       );
       // STP claims get no JD3 email, so the AI assessment is kept on this event (rawRef) as their

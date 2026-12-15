@@ -3,6 +3,8 @@ const { runApiJob } = require('../api-pipeline/runApiJob');
 const { reviseClaim } = require('./iasClient');
 const { assessmentFor } = require('../api-pipeline/assessment');
 const { requestedLines, requestedDedupeKey } = require('../case-requests/requests');
+const { submitAmounts } = require('../shared/iasAmounts');
+const { Case } = require('../../db/models');
 
 // api-claim-revision: API case workflow job (docs/imp/day1/api-case-workflow.md section 6.7).
 //
@@ -76,6 +78,8 @@ async function processCase({ caseRecord, input }) {
           : null,
     },
     nextStatus,
+    // STP: IAS approved it at revise, so its answer holds the amounts (non-STP: ias-claim-approval).
+    ...(stpThrough ? { save: (transaction) => Case.update(submitAmounts(response), { where: { id: caseRecord.id }, transaction }) } : {}),
     message: suspended
       ? `Claim ${claimNo} revised with suspense (documents missing); waiting for the customer`
       : `Claim ${claimNo} revised${prepared.isStp ? ' (STP)' : ''}`,

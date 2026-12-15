@@ -15,6 +15,9 @@ module.exports = (sequelize, DataTypes) => {
       claimPrepMeta: { type: DataTypes.JSONB, allowNull: true },
       claimNo: { type: DataTypes.TEXT, allowNull: true },
       iasClaimResult: { type: DataTypes.JSONB, allowNull: true },
+      // What IAS paid and rejected (PAY_AMT, REJ_AMT): STP at submit or revise, non-STP once JD3 approved it in IAS.
+      payAmt: { type: DataTypes.DECIMAL(14, 2), allowNull: true },
+      rejAmt: { type: DataTypes.DECIMAL(14, 2), allowNull: true },
       consoleUploadResult: { type: DataTypes.JSONB, allowNull: true },
       consoleBarcode: { type: DataTypes.TEXT, allowNull: true },
       isStp: { type: DataTypes.BOOLEAN, allowNull: true },

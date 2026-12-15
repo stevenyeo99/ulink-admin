@@ -2,6 +2,7 @@
 // claim creation. The IAS client is mocked; no real IAS write.
 
 jest.mock('../modules/api-claim-revision/iasClient', () => ({ reviseClaim: jest.fn() }));
+jest.mock('../db/models', () => ({ Case: { update: jest.fn() } }));
 
 const { reviseClaim } = require('../modules/api-claim-revision/iasClient');
 const { job } = require('../modules/api-claim-revision/service');
@@ -105,4 +106,18 @@ it("a reviewer's open lines (SYSTEM_4 E4-28): the suspended team email names the
     payload: { issues: [], requested: ['Treatment date on the eye test record'] },
     dedupeKey: 'requested|Treatment date on the eye test record|',
   });
+});
+
+it('saves the paid and rejected amounts with the status move for an STP claim only', async () => {
+  const { Case } = require('../db/models');
+  reviseClaim.mockResolvedValue({ success: true, payload: { totalApprovedAmt: '900.00', totalRejectedAmt: 0 } });
+
+  const stp = await job.process({ caseRecord, input: inputWith({ isSuspense: 'N', isStp: true }) });
+  await stp.save('tx');
+  expect(Case.update).toHaveBeenCalledWith({ payAmt: 900, rejAmt: 0 }, { where: { id: 'case-1' }, transaction: 'tx' });
+
+  const nonStp = await job.process({ caseRecord, input: inputWith({ isSuspense: 'N', isStp: false }) });
+  expect(nonStp.save).toBeUndefined();
+  const suspended = await job.process({ caseRecord, input: inputWith({ isSuspense: 'Y', isStp: true }) });
+  expect(suspended.save).toBeUndefined();
 });

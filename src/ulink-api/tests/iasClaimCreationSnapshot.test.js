@@ -33,3 +33,15 @@ it('leaves the event empty for a non-STP claim (the JD3 email carries it)', asyn
   expect(createdEvent().rawRef).toBeNull();
   expect(queueDedupedTask).toHaveBeenCalledWith('tx', expect.objectContaining({ taskType: 'CLAIM_APPROVAL_REVIEW' }));
 });
+
+it('saves the paid and rejected amounts from the IAS answer for an STP claim only', async () => {
+  const { Case } = require('../db/models');
+  const response = { success: true, payload: { claimNo: 'CL-1', totalApprovedAmt: 1880.5, totalRejectedAmt: 120 } };
+
+  await persistOutcome(caseRecord(true), { response });
+  expect(Case.update.mock.calls[0][0]).toMatchObject({ payAmt: 1880.5, rejAmt: 120 });
+
+  Case.update.mockClear();
+  await persistOutcome(caseRecord(false), { response });
+  expect(Case.update.mock.calls[0][0]).not.toHaveProperty('payAmt');
+});
