@@ -79,8 +79,8 @@ const FIELDS = {
   cf_case_uploaded_by: (c) => (c.consoleUploadResult ? STPAI : null),
   cf_claim_number: (c) => c.claimNo,
   cf_case_done_by: (c) => (c.claimNo ? STPAI : null),
-  // STP claims only: a JD3 person approves the others in IAS and fills it.
-  cf_case_approved_by: (c) => (c.currentStatus === 'CSR_SENT' ? STPAI : null),
+  // Every approved claim: STP (CSR_SENT) and non-STP once JD3 approved it in IAS (CLAIM_APPROVED) (owner, 2026-12-15).
+  cf_case_approved_by: (c) => (['CSR_SENT', 'CLAIM_APPROVED'].includes(c.currentStatus) ? STPAI : null),
 };
 
 /**

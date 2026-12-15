@@ -91,6 +91,7 @@ it('fills each field once its source has a value', () => {
     cf_case_approved_by: null,
   });
   expect(ticketUpdateFor(caseAt('CSR_SENT', { claimNo: 'CL-9' }), facts).fields.cf_case_approved_by).toBe('STPAI');
+  expect(ticketUpdateFor(caseAt('CLAIM_APPROVED', { claimNo: 'CL-9' }), facts).fields.cf_case_approved_by).toBe('STPAI');
 });
 
 it('names the company and policy holder from the form, by the IAS policy holder type', () => {

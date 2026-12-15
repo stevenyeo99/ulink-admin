@@ -93,11 +93,11 @@ Custom fields. A field is sent when its source has a value. An empty source send
 | `cf_case_uploaded_by` | "STPAI" | console upload |
 | `cf_claim_number` | `Case.claimNo`, returned by IAS | `CLAIM_CREATED` |
 | `cf_case_done_by` | "STPAI" | `CLAIM_CREATED` |
-| `cf_case_approved_by` | "STPAI", STP claims only. A JD3 person approves the other claims in IAS and fills the field. | `CSR_SENT` |
+| `cf_case_approved_by` | "STPAI" for every approved claim: STP at `CSR_SENT`, non-STP at `CLAIM_APPROVED` (owner, 2026-12-15). | `CSR_SENT`, `CLAIM_APPROVED` |
 
 Dates go as `YYYY-MM-DD` in Myanmar time. Freshdesk shows them as "21 Nov, 2026".
 
-Owner decisions (2026-12-14): Claim Amount is the form total, not the IAS claim lines. JD2-Voided covers every member review reason. A status not in the table is left as it is. Case Approved By is STPAI for STP claims only. Complete Claim Date is the first `MEMBER_VERIFIED` date.
+Owner decisions (2026-12-14): Claim Amount is the form total, not the IAS claim lines. JD2-Voided covers every member review reason. A status not in the table is left as it is. Case Approved By is STPAI for STP claims only (changed 2026-12-15: every approved claim). Complete Claim Date is the first `MEMBER_VERIFIED` date.
 
 Owner decisions after the code review (2026-12-14):
 
@@ -161,7 +161,7 @@ The folder upload path of the console upload does not keep a page count in `cons
 
 Starts when IAS returns the policy holder data and the approved amount. Each new value is one row in the field list.
 
-Before production: add STPAI to the three "By" dropdowns, test the production required fields on the trial, and get ULINK agreement that the pipeline may change a ticket status.
+Before production: add STPAI to the three "By" dropdowns, test the production required fields on the trial, and get ULINK agreement that the pipeline may change a ticket status. Set up a Freshdesk automation that reopens a ticket (Open) when the customer replies: the pipeline never sets Open (owner, 2026-12-15). Do it on the trial too.
 
 ## Known limits
 
@@ -187,3 +187,4 @@ If the database write that records a sent status fails after the ticket PUT, the
 | 2026-12-14 | 6 | Approved Claim Amount added for STP cases only, from `totalApprovedAmt` in the IAS claim submit answer (owner). Non-STP stays empty until Get Claim Status has the amount. Test 11 passes. |
 | 2026-12-14 | 6 review | 3 findings. Fixed: the query loads only real status changes and this step's own records, so member review rechecks no longer pile up events. Fixed: Approved Claim Amount needs a claim number, so an STP claim that IAS rejected stays empty. Kept as a known limit: a failed record after a successful status PUT resends the status once. |
 | 2026-12-15 | 6 | Approved Claim Amount reads `Case.payAmt` (IAS `PAY_AMT`) for STP and non-STP claims. `CLAIM_APPROVED` (non-STP, JD3 approved it in IAS, found by the crontab job `ias-claim-approval`) gives JD3-Approved. A case with no amount sends nothing, so a value already on the ticket stays. |
+| 2026-12-15 | 6 | Case Approved By is STPAI for every approved claim, also non-STP at `CLAIM_APPROVED` (owner). JD1-Pending Doc stays set by the pipeline at release. Open after a customer reply is a Freshdesk automation, added to the steps before production. |
