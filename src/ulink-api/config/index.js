@@ -232,6 +232,8 @@ module.exports = {
     domain: process.env.FRESHDESK_DOMAIN,
     apiKey: process.env.FRESHDESK_API_KEY,
     emailConfigId: process.env.FRESHDESK_EMAIL_CONFIG_ID,
+    // The claims group (AYA SOMPO): a Freshdesk automation puts claim emails there. Empty: every ticket is read.
+    groupId: process.env.FRESHDESK_GROUP_ID,
   },
 
   smtp: {

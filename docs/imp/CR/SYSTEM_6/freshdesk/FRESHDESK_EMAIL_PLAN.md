@@ -48,6 +48,7 @@ Steps:
 5. Write down the default support address: `support@ulinkstp.freshdesk.com`. Every email to this address becomes a ticket.
 6. Open Profile settings (top right), then "View API key". Copy the key.
 7. Get the email configuration id of the support address from `GET /api/v2/email_configs`.
+   Get the id of the claims group (AYA SOMPO) from `GET /api/v2/groups`, and set it as `FRESHDESK_GROUP_ID` in `src/ulink-api/.env`. A Freshdesk automation must put the claim emails in this group. Only new tickets in the group become cases, and the API draft tickets go in it too. If the value is empty, every new ticket becomes a case. In production, you must set it.
 8. Open Admin > Workflows > Email Notifications. Turn off "New Ticket Created" for the requester. If you do not, the test member gets an extra auto-reply for each email.
 9. Create a second mailbox. This mailbox plays the member.
 10. Run the manual round trip below.

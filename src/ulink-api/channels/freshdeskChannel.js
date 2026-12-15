@@ -20,6 +20,8 @@ const SOURCE_OUTBOUND_EMAIL = 10; // a ticket an agent (or the pipeline) started
 // A new outbound ticket must have a status and a priority. Dev default: Open, Low. ULINK to confirm.
 const OUTBOUND_TICKET_STATUS = 2; // Open
 const OUTBOUND_TICKET_PRIORITY = 1; // Low
+// The claims group (FRESHDESK_GROUP_ID), or null: no group set reads every ticket, as on the trial.
+const claimsGroupId = () => Number(config.freshdesk.groupId) || null;
 
 // "DRT <support@x.com>" -> "support@x.com"; a list becomes one comma-separated string, as on IMAP.
 function joinAddresses(list) {
@@ -112,11 +114,15 @@ async function fetchNewSubmissions(onSubmission) {
       : (await EmailMessage.findAll({ where: { messageId: ticketMessageIds }, attributes: ['messageId'] })).map((m) => m.messageId)
   );
   const results = [];
+  const groupId = claimsGroupId();
   for (const listed of tickets) {
     const ticketExternalId = `ticket:${listed.id}`;
     // First message: only a ticket a member started inside the window. An old ticket that was only updated is not a
-    // new claim, and an outbound ticket was started by us.
-    const isNewTicket = listed.source !== SOURCE_OUTBOUND_EMAIL && new Date(listed.created_at) >= since;
+    // new claim, and an outbound ticket was started by us. With a claims group, only its tickets: other teams' tickets
+    // are no claims, and a ticket the automation has not put in the group yet is read on a later run. Replies on a
+    // known ticket are read below whatever its group is now.
+    const isNewTicket = listed.source !== SOURCE_OUTBOUND_EMAIL && new Date(listed.created_at) >= since
+      && (!groupId || listed.group_id === groupId);
     if (isNewTicket && !known.has(`fd-ticket:${listed.id}`)) {
       const saved = await submitOne(
         results,
@@ -288,6 +294,8 @@ async function saveDraft(submission, draft) {
       source: SOURCE_OUTBOUND_EMAIL,
       // The release replies on this ticket: from the configured mailbox, as an outbound ticket.
       ...(Number(config.freshdesk.emailConfigId) > 0 && { email_config_id: Number(config.freshdesk.emailConfigId) }),
+      // In the claims group, as the claim emails are.
+      ...(claimsGroupId() && { group_id: claimsGroupId() }),
     });
     ticketId = ticket.id;
     messageId = `fd-ticket:${ticket.id}`;

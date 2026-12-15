@@ -72,6 +72,28 @@ it('saves a new ticket with its files, then the member reply with its files, thr
   expect(fileCall[1].headers).toBeUndefined(); // the signed link gets no API key
 });
 
+it('with a claims group, a new ticket outside the group starts no case, and a stored ticket still gets its replies', async () => {
+  config.freshdesk.groupId = '5';
+  try {
+    routeFetch({
+      '/tickets?updated_since=': reply([
+        { ...ticket, id: 4, group_id: 5 },
+        { ...ticket, id: 6, group_id: 8 }, // another team
+        { ...ticket, id: 7, group_id: null }, // not routed yet: a later run
+        { ...ticket, id: 3, created_at: old, group_id: 8 }, // a claim that Ops moved to another group
+      ]),
+      '/tickets/4?include=requester': reply({ ...ticket, attachments: [] }),
+      '/tickets/4/conversations': reply([]),
+      '/tickets/3/conversations': reply([{ ...memberReply, id: 11, attachments: [] }]),
+    });
+    EmailMessage.findAll.mockImplementation(async () => [{ messageId: 'fd-ticket:3' }]);
+    const onSubmission = jest.fn(async () => ({ caseId: 7 }));
+    expect((await fetchNewSubmissions(onSubmission)).map((r) => r.externalId)).toEqual(['ticket:4', 'conv:11']);
+  } finally {
+    delete config.freshdesk.groupId;
+  }
+});
+
 it('reads replies only on tickets whose first message is stored, old and outbound ones included', async () => {
   // fd-ticket:1 saved inbound, fd-ticket:2 our own outbound ticket, fd-ticket:3 an old saved ticket; ticket 6 unknown.
   EmailMessage.findAll.mockImplementation(async ({ where }) =>
@@ -256,6 +278,19 @@ describe('saveDraft', () => {
     expect(posts.map(([url]) => url)).toEqual(['https://x.freshdesk.com/api/v2/tickets', 'https://x.freshdesk.com/api/v2/tickets/77/notes']);
     expect(JSON.parse(posts[0][1].body)).toMatchObject({ email: 'member@example.com', subject: draft.subject, status: 21, type: 'Claim Submission', source: 10, email_config_id: 39 });
     expect(JSON.parse(posts[1][1].body)).toEqual({ body: 'Please send &lt;A&gt;', private: true });
+    expect(JSON.parse(posts[0][1].body).group_id).toBeUndefined();
+  });
+
+  it('with a claims group, the new ticket goes in that group', async () => {
+    global.fetch = freshdesk();
+    config.freshdesk.groupId = '5';
+    try {
+      await saveDraft({ messageId: null }, draft);
+    } finally {
+      delete config.freshdesk.groupId;
+    }
+    const [post] = fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(post[1].body)).toMatchObject({ group_id: 5 });
   });
 
   it('the case has a ticket: only the note, on that ticket', async () => {

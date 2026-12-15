@@ -2,7 +2,7 @@
 
 This chart shows how an email case moves from a claim email in the mailbox to the IAS claim. It shows the pipeline jobs in order, the stops where a person decides, and the emails that go out. The source is `src/ulink-api/modules/pipeline/service.js` (`STEPS`) and the input and output statuses of each email job.
 
-Last checked against the code: 2026-11-05. Published copy: https://claude.ai/artifact/7P9o1eg88DDG3vn28foN43 (private, republish it from this file after each change).
+Last checked against the code: 2026-12-15. Published copy: https://claude.ai/artifact/7P9o1eg88DDG3vn28foN43 (private, republish it from this file after each change).
 
 Image: [EMAIL_CASE_FLOWCHART.svg](EMAIL_CASE_FLOWCHART.svg). A Claude Code hook renders it from the chart below after each save of this file (`.claude/hooks/render-api-flowchart.sh`). If you edit the file outside Claude Code, run `.claude/hooks/render-api-flowchart.sh --all`.
 
@@ -16,14 +16,14 @@ This part is for business users. The chart below has the detail.
 2. The AI reads every page. If the email is not a claim that ULINK handles, the system tells the sender to contact customer service. If the AI cannot read the documents well, a person reads them.
 3. The member gets an email that says the claim was received.
 4. The system checks the member in IAS: the member, the policy, the coverage, the bank details and the balance. If something does not match, a person checks the case.
-5. The system checks that every required document is there. If documents are missing, the member gets an email with the list. When the member replies with the documents, the case starts again from step 2.
+5. The system checks that every required document is there. If documents are missing, the system writes a request with the list, but it does not send it. A person reads the draft on the case page and releases it. Only then does the member get the email. When the member replies with the documents, the case starts again from step 2.
 6. The system uploads the documents to the IAS console.
 7. The system prepares the claim and creates it in IAS.
 8. A straight-through claim (STP) needs no person to approve it. For an STP claim, the system gets the settlement report from IAS and emails it to the member. Any other claim waits for a JD3 approver in IAS.
 
 ## Flow
 
-Blue boxes are pipeline jobs. Orange hexagons are stops that wait for a person. Green boxes are end or waiting states. Purple shapes are emails.
+Blue boxes are pipeline jobs. Orange hexagons are stops that wait for a person. Green boxes are end or waiting states. Purple shapes are emails. A "Team" message is a private note on the Freshdesk ticket when `CHANNEL_DRIVER=freshdesk`, and an email to `INTERNAL_REVIEW_EMAIL` otherwise.
 
 ```mermaid
 flowchart TD
@@ -44,16 +44,16 @@ flowchart TD
   D -->|AI unsure of a voucher's head| BR{{BENEFIT_REVIEW}}:::stop
   BR -->|person chooses the head| D
   D -->|verified<br/>READY_FOR_DOCUMENT_CHECKING| E[4 · Document checking<br/>checklist + AI confidence]:::job
-  E -->|missing, AI sure| IN([INCOMPLETE<br/>waits for the customer]):::done
-  IN -.-> E4[/Customer: missing documents<br/>+ team copy/]:::mail
-  E -->|missing, AI unsure, amount mismatch<br/>or refund, or a person corrected items| DR{{DOCUMENTS_REVIEW}}:::stop
-  DR -->|send the request| IN
+  E -->|documents missing, amount mismatch<br/>or refund, or a person corrected items| DR{{DOCUMENTS_REVIEW<br/>request held as a draft}}:::stop
+  DR -.-> E10[/Team: draft request for review/]:::mail
+  DR -->|person releases the request| IN([INCOMPLETE<br/>waits for the customer]):::done
+  IN -.-> E4[/Customer: missing documents/]:::mail
   DR -->|override: documents fine| MVD
   E -->|complete, AI unsure| DU{{DOCUMENTS_UNSURE}}:::stop
   DU -->|person confirms| MVD
   E -->|complete| MVD([MEMBER_VERIFIED<br/>checks passed]):::done
   IN -->|customer replies with files| A
-  IN -.->|customer replies without files| E5[/Customer: missing documents again/]:::mail
+  IN -->|customer replies without files:<br/>reminder held| DR
   MVD --> F[5 · Console upload<br/>documents to the IAS console]:::job
   F -->|case number unclear| CN{{CASE_NUMBER_UNCLEAR}}:::stop
   F -->|refused| CU{{CONSOLE_UPLOAD_FAILED}}:::stop
@@ -85,7 +85,7 @@ flowchart TD
 | `MANUAL_REVIEW` | The documents are too long for the AI, or its answer did not match the claim schema. | Read the documents and handle the claim by hand. | None |
 | `MEMBER_REVIEW_REQUIRED` | Member, coverage or bank details differ from IAS, the balance is not enough, or the claim can fall under an exclusion. IAS can also already have another claim with the same incurred date. | Fix in IAS (the case is checked again every run), Mark OK, correct a value, or override. A short balance or a possible exclusion: Bypass with a reason, and the claim then never goes STP. | None |
 | `BENEFIT_REVIEW` | The AI was not sure of a voucher's benefit head. | Choose the head. The member check runs again with it. | `holdUnsureBenefit` |
-| `DOCUMENTS_REVIEW` | Documents look incomplete, and the AI was unsure, or a person corrected items. If the voucher total differs from the claimed amount, or a voucher is below 0, the case always stops here. The customer was not emailed. | If the documents are missing, send the request to the customer. If the documents are fine, override. Or correct a value, for example each voucher amount. | `holdUnsureMissingDocsEmail` (not for the amount check) |
+| `DOCUMENTS_REVIEW` | Documents look incomplete, or a person corrected items, or the voucher total differs from the claimed amount, or a voucher is below 0. The case also comes back here when the customer replies without files at `INCOMPLETE`. The request to the customer is held as a draft. The customer was not emailed. | If the documents are missing, release the request on the case page (a comment is required). The case goes to `INCOMPLETE`. If the documents are fine, override. Or correct a value, for example each voucher amount. | None |
 | `DOCUMENTS_UNSURE` | All documents passed, but the AI was unsure about some of them. | Use *Confirm and continue*, or ask for more information. | `holdUnsureDocumentPass` |
 | `CASE_NUMBER_UNCLEAR` | The TPA case number on the claim form is not `AYA-CL-` and 8 digits. | Fix the form value, then reset the case. | None |
 | `CONSOLE_UPLOAD_FAILED` | The console upload refused the documents. | Fix the cause, then use Try again on the case page. | None |
@@ -97,7 +97,9 @@ flowchart TD
 
 - The email pipeline runs only while email cases are on (*System settings*, `emailCasesEnabled`). With it off, the email pipeline does not run, and new claim emails stay in the mailbox. Replies to API cases are then read by the API pipeline (see `API_CASE_FLOWCHART.md`).
 - Some statuses wait for the customer: `INCOMPLETE`, `DOCUMENTS_REVIEW`, `MEMBER_REVIEW_REQUIRED`, `MANUAL_REVIEW` and the early statuses. At these statuses, a customer reply with files sends the case back to `READY_FOR_DOCUMENT_READING`. The AI then reads all documents again. A reply on a case that already went further is stored, but it does not restart the case.
-- A customer reply without files at `INCOMPLETE` gets the missing documents list again, once for each reply.
+- Every request to the customer that the system writes waits for a person: the missing-documents list and the reminder after a reply without files. The team notice carries the draft. On Freshdesk, the draft is a private note on the case's ticket, and the release replies to the customer on that ticket. A request that a person writes (*Ask the customer*, *Save and request*) goes out at once.
+- A customer reply without files at `INCOMPLETE` holds the missing documents list again at `DOCUMENTS_REVIEW`, once for each reply. A release always sends, also when the same list went before.
+- On Freshdesk (`CHANNEL_DRIVER=freshdesk`), the team notices of email cases are private notes on the case's ticket. Freshdesk does not email a private note, and the customer never sees it. A case with no ticket (started on IMAP) gets a new outbound ticket to `INTERNAL_REVIEW_EMAIL` instead.
 - An email case stops at `INCOMPLETE` while documents are missing. The system creates the IAS claim after the documents are complete. An API case is different: its IAS claim already exists, and missing documents do not stop it.
 - Only the AYAS member claim route (`ayas_member_claim`) goes on to the console upload and IAS.
 - The console upload uses one of two methods (`CONSOLE_UPLOAD_METHOD`). The folder method makes the barcode at once. The cl-upload method waits for the console to make it, about every 15 minutes.

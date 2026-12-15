@@ -2,7 +2,7 @@
 
 This chart shows how an API case moves from the IAS claim list to the IAS revision. It shows the pipeline jobs in order, the stops where a person decides, and the emails that go out. The source is `src/ulink-api/modules/pipeline/service.js` (`API_STEPS`) and the input and output statuses of each `api-*` job.
 
-Last checked against the code: 2026-11-19. Published copy: https://claude.ai/artifact/6wQz6VycRj8e3TgdbvYWWg (private, republish it from this file after each change).
+Last checked against the code: 2026-12-15. Published copy: https://claude.ai/artifact/6wQz6VycRj8e3TgdbvYWWg (private, republish it from this file after each change).
 
 Image: [API_CASE_FLOWCHART.svg](API_CASE_FLOWCHART.svg). A Claude Code hook renders it from the chart below after each save of this file (`.claude/hooks/render-api-flowchart.sh`, which also renders `EMAIL_CASE_FLOWCHART.md`). If you edit the file outside Claude Code, run `.claude/hooks/render-api-flowchart.sh --all`.
 
@@ -13,10 +13,10 @@ When an API job, status, stop, switch or email changes, update this file in the 
 This part is for business users. The chart below has the detail.
 
 1. A member's claim is already in IAS. Every run, the system takes the new claims from the IAS claim list.
-2. The system downloads the claim's documents from the IAS console. If there are none, the member is asked for them.
+2. The system downloads the claim's documents from the IAS console. If there are none after 2 hours, the system writes a request to the member. A person reads it and releases it, and then the member gets it.
 3. The AI reads every page.
 4. The system checks the member in IAS: the member, the policy, the coverage, the bank details and the balance. If something does not match, a person checks the case.
-5. The system checks that every required document is there. If documents are missing, the member gets an email with the list. If a person must check the documents first, the same stop also shows the claim preparation findings (diagnosis code, voucher benefits, vitamins), so the person decides both on one page and saves once. When the member replies with the documents, the system takes them as an upload and checks the case again.
+5. The system checks that every required document is there. If documents are missing, the system holds the request with the list as a draft. A person reads it on the case page and releases it. Then the member gets the email, and the claim goes on to IAS as suspended. If a person must check the documents first, the same stop also shows the claim preparation findings (diagnosis code, voucher benefits, vitamins), so the person decides both on one page and saves once. When the member replies with the documents, the system takes them as an upload and checks the case again.
 6. The system sends any new documents to the IAS console.
 7. The system prepares the claim and revises it in IAS. Missing documents do not stop this step: the claim waits in IAS as suspended until the documents come.
 8. A straight-through claim (STP) needs no person to approve it. For an STP claim, the system gets the settlement report from IAS and emails it to the member. Any other claim waits for a JD3 approver in IAS.
@@ -34,13 +34,17 @@ flowchart TD
 
   A[1 · Claim intake<br/>IAS claim list → API_RECEIVED<br/>policy list: all, only these<br/>or all except these]:::job --> B[2 · Material download<br/>console images → PDF]:::job
   W[Console watch<br/>new documents for waiting cases]:::job -.->|new console images| B
-  B -->|no images| ND{{API_NO_DOCUMENTS}}:::stop
-  ND -.-> E1[/Customer: missing documents<br/>team instead while the switch is off/]:::mail
+  B -->|no images after 2 hours| RQ{{API_REQUEST_REVIEW<br/>request held as a draft}}:::stop
+  RQ -.-> E11[/Team: draft request for review<br/>Freshdesk: draft ticket, JD1-Pending Doc/]:::mail
+  RQ -->|person releases: no images| ND{{API_NO_DOCUMENTS}}:::stop
+  RQ -->|person releases: a reminder| S
+  RQ -->|case-page upload| UP
+  ND -.-> E1[/Customer: missing documents/]:::mail
   ND -->|case-page upload| UP
   B --> C[3 · Claim recognition<br/>AI reads every page]:::job
   UP[Case-page upload<br/>API_UPLOAD_RECEIVED]:::job -->|read again at once| C
-  MRP[Member reply intake<br/>reply files taken as an upload<br/>only while the switch is on]:::job -->|new files| UP
-  MRP -.->|no new files| E1
+  MRP[Member reply intake<br/>reply files taken as an upload<br/>only while the mailbox is on]:::job -->|new files| UP
+  MRP -->|no new files: reminder held| RQ
   MRP -.->|files refused| E10[/Team: member reply not uploaded/]:::mail
   ND -.->|member replies| MRP
   C -->|too long / unreadable| MR{{API_MANUAL_REVIEW}}:::stop
@@ -53,14 +57,13 @@ flowchart TD
   D -->|verified| E[5 · Document checking<br/>checklist + AI confidence]:::job
   E -->|complete, AI unsure| DU{{API_DOCUMENTS_UNSURE<br/>+ claim preparation preview}}:::stop
   DU -->|person confirms| F
-  E -->|missing, AI unsure, amount mismatch<br/>with another finding, or a person corrected items| DR{{API_DOCUMENTS_REVIEW<br/>+ claim preparation preview}}:::stop
-  DR -.-> E4[/Team: check before the customer is asked/]:::mail
-  DR -->|documents are missing| F
+  E -->|documents missing, amount mismatch<br/>with another finding, or a person corrected items| DR{{API_DOCUMENTS_REVIEW<br/>request held as a draft<br/>+ claim preparation preview}}:::stop
+  DR -.-> E4[/Team: draft request for review<br/>Freshdesk: draft ticket, JD1-Pending Doc/]:::mail
+  DR -->|person releases the request<br/>API_INCOMPLETE| F
+  DR -.->|release| E9[/Customer: missing documents/]:::mail
   DR -->|case-page upload| UP
   DR -->|override: documents fine| F
   E -->|complete| F[6 · Console upload<br/>case-page uploads to IAS console]:::job
-  E -->|missing, AI sure| F
-  E -.->|missing, AI sure| E9[/Customer: missing documents<br/>skipped while the switch is off/]:::mail
   F -->|uploads sent| G[7 · Console barcode<br/>waits for barcodes]:::job
   F -->|failed| CU{{API_CONSOLE_UPLOAD_FAILED}}:::stop
   CU -->|retry from the case page| F
@@ -89,7 +92,7 @@ flowchart TD
   J --> CSR([API_CSR_SENT]):::done
   J -.-> E8[/Customer: settlement report/]:::mail
   classDef lane fill:#e6f4f4,stroke:#2f8f8f,color:#1d2430
-  MV & BR & BL & DU & DR & PR -.->|a person's decision| RL[[Review lane<br/>the same jobs, decided cases only<br/>runs at once, retry cron every 3 min]]:::lane
+  MV & BR & BL & DU & DR & PR & RQ -.->|a person's decision| RL[[Review lane<br/>the same jobs, decided cases only<br/>runs at once, retry cron every 3 min]]:::lane
   RL -.->|until the next stop, wait or end| D
 ```
 
@@ -97,13 +100,14 @@ flowchart TD
 
 | Stop | Why the case waits | What the person can do | Switch |
 |---|---|---|---|
-| `API_NO_DOCUMENTS` | The IAS console has no images for the claim. | Upload on the case page, or wait. Console watch checks every run. | None |
+| `API_REQUEST_REVIEW` | A request to the customer waits for a person: the IAS console had no images 2 hours after the claim came, or the customer replied without new documents. | Read the draft, then release it on the case page (a comment is required). The case goes back to `API_NO_DOCUMENTS` or `API_CLAIM_SUSPENDED`. Or upload on the case page. | None |
+| `API_NO_DOCUMENTS` | The IAS console has no images for the claim, and a person released the request to the customer. | Upload on the case page, or wait. Console watch checks every run. | None |
 | `API_MANUAL_REVIEW` | The documents are too long for the AI, or its answer did not match the claim schema. | Handle the claim by hand. | None |
 | `API_BENEFIT_REVIEW` | The AI was not sure of a voucher's benefit head (switch `holdUnsureBenefit`). | Choose the head from the member's plan on the *Choose the benefit* panel, and correct a misread amount. The member check runs again and checks the balance. | None |
 | `API_BALANCE_REVIEW` | The member balance dropped while the case waited for its documents: a voucher no longer fits. | Bypass with a reason (the only action). The revision is then prepared and never goes STP. Asked again every run: goes on by itself once the balance is enough. | None |
 | `API_MEMBER_REVIEW_REQUIRED` | Member or policy details differ from IAS, or the NRC / passport on the claim form is not the member of the IAS claim (`member:ref_no`, the claim list `mbrRefNo`), or the IAS balance is not enough for a voucher (`member:balance`), or IAS already has another claim with the same incurred date (`member:same_date_claim`, any status), or the claim may fall under a member or policy exclusion in IAS (`member:exclusion`) or a policy contract clause (`member:contract_exclusion`), or the account number on the claim form has the wrong number of digits for its bank (`member:bank_number`: AYA 11, CB 16, KBZ 17, YOMA 15, UAB 15 or 16). | A bank difference is a warning only and never holds the case. Fix IAS (rechecked every run), Mark OK, correct a value, or override. A short balance or a possible exclusion in IAS: Bypass with a reason only, and the claim then never goes STP. A contract exclusion: *Does not apply* (STP stays possible) or *Let it go on* (never STP). An account number length: Mark OK when the number is right, or correct it (checked again). | None |
 | `API_DOCUMENTS_UNSURE` | The documents are complete, but the AI was unsure of an item. A reviewer's open request line also holds the case here, even when the switch is off. | Use the `Confirm and continue` button, or correct a value. The review page shows the claim preparation findings under the document findings, from a preview that sends nothing to IAS. The reviewer decides both and saves once: the claim choices are kept, then the document decisions move the case. Found vitamins are decided only in the claim part, as the manual rejection. Claim preparation then uses the choices and does not stop again for them. | `holdUnsureDocumentPass` |
-| `API_DOCUMENTS_REVIEW` | Documents are missing and the AI was unsure, or a person corrected items. If the amount check fails together with another finding, the case always stops here. An amount check that fails alone goes on to claim preparation. | Documents are missing: continue (suspended revision). Documents are fine: override. Or correct a value, for example each voucher amount. The review page shows the claim preparation findings under the document findings, from a preview that sends nothing to IAS. The reviewer decides both and saves once: the claim choices are kept, then the document decisions move the case. Found vitamins are decided only in the claim part, as the manual rejection. Claim preparation then uses the choices and does not stop again for them. | `holdUnsureMissingDocsEmail` (not for the amount check) |
+| `API_DOCUMENTS_REVIEW` | Documents are missing and the AI was unsure, or a person corrected items. If the amount check fails together with another finding, the case always stops here. An amount check that fails alone goes on to claim preparation. | Documents are missing: release the request on the case page (a comment is required). The customer gets it, and the revision goes on as suspended. Documents are fine: override. Or correct a value, for example each voucher amount. The review page shows the claim preparation findings under the document findings, from a preview that sends nothing to IAS. The reviewer decides both and saves once: the claim choices are kept, then the document decisions move the case. Found vitamins are decided only in the claim part, as the manual rejection. Claim preparation then uses the choices and does not stop again for them. | None |
 | `API_CONSOLE_UPLOAD_FAILED` | Case-page uploads did not reach the IAS console. | Retry from the case page. | None |
 | `API_CONSOLE_BARCODE_MISSING` | Case-page uploads got no barcode in time. | Nothing to click: the barcode job checks again every run and continues when the barcode arrives. If it stays, look in the IAS console. | None |
 | `API_UPLOAD_NOT_IN_CONSOLE` | Older cases only: an upload from the case page did not appear in the IAS console in time. | Look in the IAS console. Console watch keeps checking every run. | None |
@@ -112,18 +116,19 @@ flowchart TD
 
 ## Rules that are easy to miss
 
-- A case-page upload is possible at `API_NO_DOCUMENTS`, `API_CLAIM_SUSPENDED`, `API_DOCUMENTS_REVIEW` and `API_DOCUMENTS_UNSURE`. The case goes to `API_UPLOAD_RECEIVED`, and the AI reads it again at once. Console upload then sends the files to the IAS console before the revision.
+- A case-page upload is possible at `API_NO_DOCUMENTS`, `API_CLAIM_SUSPENDED`, `API_DOCUMENTS_REVIEW`, `API_DOCUMENTS_UNSURE` and `API_REQUEST_REVIEW`. The case goes to `API_UPLOAD_RECEIVED`, and the AI reads it again at once. Console upload then sends the files to the IAS console before the revision.
 - A person can add their own request lines (reviewer checklist) at `API_DOCUMENTS_REVIEW` and `API_DOCUMENTS_UNSURE`, where the case then waits for documents, and at `API_PREPARATION_REVIEW`, where the case stays. An open line counts as a missing document: the revision goes with `isSuspense=Y`, never STP, and the team email lists the line. The lines are never in the customer's email.
 - Claim preparation picks the benefits first, then the diagnosis. A person's choice wins. Otherwise a decided benefit sets the code by a ULINK rule (`ias-claim-preparation/diagnosisRules.js`): DT Z01.2, VS Z46.0, OP/VACC Z24, IP/MAT Z34, with no AI and no stop. MAT/NDEL lets the AI pick only O80 or O82, and an unsure pick stops at `API_PREPARATION_REVIEW`. Any other claim gets the AI's pick from the ICD-10 search. If the claim form text gives no code (R69), or only "unwell" (R53), the AI tries the doctor's note text (`medical_record.diagnosis_or_treatment`). A code from the note follows the same rule as any pick: an unsure one stops at `API_PREPARATION_REVIEW`, and a sure one can go STP when every other condition is met. The AI summary and the STP line say that the code came from the doctor's note, and show what the note says. IAS then gets the note's main diagnosis or symptom (for example "fever") as the diagnosis description, not the claim form text. The same rule applies to email cases.
 - An STP claim waits at `API_AWAITING_CSR` until IAS has the settlement report. Claim STP checks every run.
 - Claim preparation decides STP, and STP never stops the revision. A never-STP diagnosis (ULINK's chronic list, R69), vitamins, an amount over the limit or an open review point sends the claim as non-STP. A check that can stop a case and was switched off does the same. JD3 then approves it in IAS.
 - Missing documents never stop the revision. The revision goes with `isSuspense=Y`, and a suspended claim is never STP. The next revision with complete documents sends `isSuspense=N`, and IAS lifts the suspense.
-- When `apiSendMissingDocumentsEmail` is on, the customer gets the missing-documents email (no images, or documents missing and the AI sure). When it is off, the customer gets no missing-documents email. ULINK emails the customer from the draft on the case page, and the team gets an email instead.
+- Every request to the customer that the system writes waits for a person: no images, documents missing, and the reminder after a reply without new documents. The team email carries the draft. The release on the case page is the only way such a request reaches the customer, and a release always sends. A request that a person writes (*Ask the customer*, *Save and request*) goes out at once.
+- On Freshdesk (`CHANNEL_DRIVER=freshdesk`), a held request also creates a ticket for `API_CASE_CUSTOMER_EMAIL` at JD1-Pending Doc, with the draft as a private note. The release replies to the customer on that ticket. If Freshdesk refuses the draft, the case history shows `API_DRAFT_NOT_SAVED`, and the team email and the release still work.
 - A correction sends the case back to the document check. A correction of a value that the member check compares with IAS sends it back to the member check. A correction of the diagnosis or the treatment does the same. The claim preparation choices of a person stay for the next run.
 - A person's decision at a stop (Mark OK, Revise, Ask the customer, override, a choice, an upload) marks the case. The API review lane (`api-review-pipeline`) then runs the same jobs at once, on marked cases only. The existing pipeline skips them. The case shows on the *Reviewed* page, not in the Review queue, and is read-only until its next stop, wait or end. After 30 minutes the existing pipeline takes it back. On the review page, every failed or unsure finding needs a decision with a reason before the save.
 - The member check finds the member in IAS by the NRC that the AI reads from the claim form. If IAS finds no member, the system asks once more with `mbrRefNo` from the IAS claim list. The balance check asks IAS by the policy ref no. If IAS returns no balance, the system asks once more by the policy no (`POCY_NO`).
 - A super admin can switch a check off on *Admin → AI checklist* (with a reason). The member check and the document check skip it in both flows, and the case shows the line as *Turned off*, never a pass. A switched-off check adds no stop and sends no email. Four checks are locked on: member found, coverage active, member balance, voucher attached. A bank difference from IAS is a warning only: the case goes on, and STP stays possible, because the IAS claim pays to the IAS account.
 - Claim intake filters claims by the policy list on *System settings → API cases: which policies* (`apiPolicyRefNos`). An empty list means all policies. With *Only these policies*, claims of other policies are skipped. With *All policies except these* (`apiPolicyMode` = `exclude`), claims of the listed policies are skipped. A skipped claim does not become a case, and it is counted as `skippedPolicy` in the run summary. A claim row with no `policyRefNo` is kept. IAS does not send `policyRefNo` on the claim list yet, so the filter has no effect until it does.
 - Team emails and the settlement report for API cases always go by SMTP, also when `CHANNEL_DRIVER=freshdesk`. Team emails go to `INTERNAL_REVIEW_EMAIL`. Other member emails go through the channel. On Freshdesk, the first member email creates the case's ticket, and later member emails reply in it.
-- When `apiSendMissingDocumentsEmail` is on, member reply intake (`api-reply-intake`) reads the member's email replies at the case-page upload statuses. It reads only replies that came after the system first asked the member for documents (`MISSING_DOCUMENTS`). A reply with new files is taken as a case-page upload, but it waits for the normal pipeline run, not the review lane. A reply with no new file gets the missing documents list again. If the upload refuses the files (wrong type, more than 10 files, more than 20 MB), the case keeps waiting and the team gets an email. When the switch is off, the step is skipped. While email cases are off, the API pipeline also reads the mailbox (`api-mailbox-replies`, replies-only, under the `email-intake` lock) before this step. It stores only replies that join an API case. Every other email stays for the email pipeline.
+- While the mailbox is on, member reply intake (`api-reply-intake`) reads the member's email replies at the case-page upload statuses. It reads only replies that came after the first released request to the member (`MISSING_DOCUMENTS`). A reply with new files is taken as a case-page upload, but it waits for the normal pipeline run, not the review lane. A reply with no new file holds the missing documents list again at `API_REQUEST_REVIEW`. If the upload refuses the files (wrong type, more than 10 files, more than 20 MB), the case keeps waiting and the team gets an email. When the mailbox is off or not set up, the step is skipped. While email cases are off, the API pipeline also reads the mailbox (`api-mailbox-replies`, replies-only, under the `email-intake` lock) before this step. It stores only replies that join an API case. Every other email stays for the email pipeline.
 - When a job fails because IAS, the console or LM Studio does not answer, the case keeps its status. The next pipeline run tries again.
