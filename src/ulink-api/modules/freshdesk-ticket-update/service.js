@@ -26,6 +26,8 @@ const TICKET_STATUS = {
   INCOMPLETE: 'JD1-Pending Doc',
   CLAIM_CREATED: 'JD2-Pending Approval',
   CSR_SENT: 'JD3-Approved',
+  // Non-STP: JD3 approved it in IAS (ias-claim-approval, run by crontab).
+  CLAIM_APPROVED: 'JD3-Approved',
 };
 
 // Before recognition, or not a claim: the ticket gets no type and no fields.
@@ -63,10 +65,9 @@ const FIELDS = {
   cf_name_of_bank_account_holder: (c) => c.extractedFields?.bank?.bank_account_name,
   cf_bank_account_number: (c) => c.extractedFields?.bank?.bank_account_number,
   cf_claim_amount: (c) => rounded(c.extractedFields?.claim?.total_claim_amount),
-  // STP only, once IAS created the claim (claimNo; a rejected submit also saves its answer in iasClaimResult). IAS
-  // validates an STP claim at submit (isValidation Y) and answers with the approved total. A non-STP
-  // claim is approved later by a person in IAS, so it waits for Get Claim Status (Phase 6).
-  cf_approved_claim_amount: (c) => (c.isStp === true && c.claimNo ? rounded(c.iasClaimResult?.payload?.totalApprovedAmt) : null),
+  // What IAS paid (PAY_AMT, Case.payAmt): an STP claim from its submit answer, a non-STP claim once JD3 approved it
+  // in IAS (ias-claim-approval). Empty until then.
+  cf_approved_claim_amount: (c) => rounded(c.payAmt),
   cf_claim_submitted_date: (c, facts) => dateOf(facts.receivedAt),
   cf_complete_claim_date: (c, facts) => dateOf(facts.completedAt),
   cf_dental_or_vision: (c) => {

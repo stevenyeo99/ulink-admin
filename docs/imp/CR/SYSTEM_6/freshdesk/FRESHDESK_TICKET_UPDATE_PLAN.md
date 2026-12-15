@@ -63,6 +63,7 @@ Status of the ticket, from the case `currentStatus`:
 | `INCOMPLETE` | JD1-Pending Doc |
 | `CLAIM_CREATED` | JD2-Pending Approval |
 | `CSR_SENT` | JD3-Approved |
+| `CLAIM_APPROVED` (non-STP, JD3 approved it in IAS) | JD3-Approved |
 | Every other status | No update. The step does not touch the status. |
 
 Freshdesk sets Open on a new ticket, and the step never sets Open. So when a member replies with the missing documents, the ticket stays at JD1-Pending Doc until the case reaches the next status in the table, unless a Freshdesk automation reopens it. In production, the step also leaves the statuses that Ops set between these four.
@@ -108,7 +109,7 @@ The policy holder type is `payload.policyholder.SCMA_OID_POHO_TYPE` in the IAS G
 
 An STP claim sends `isValidation: 'Y'`, so IAS validates it at submit and returns `totalApprovedAmt` (owner, 2026-12-14). The only sample is the spec example `docs/imp/day1/IAS/ias_claim_submission_api.json`. The Phase 5 demo with an STP claim must show that the real answer fills it.
 
-Waiting for IAS (Phase 6): Approved Claim Amount for a non-STP claim, and JD3-Approved for claims that a person approves, need the approved amount and status in Get Claim Status.
+Approved Claim Amount comes from `Case.payAmt` (IAS `PAY_AMT`). An STP claim saves it from `totalApprovedAmt` at submit. A non-STP claim saves it when the claim approval job (`ias-claim-approval`, run by crontab) finds the claim's settlement row in Get Claim Status (2026-12-15). That job also moves the case to `CLAIM_APPROVED`, which gives JD3-Approved.
 
 ## Phase 1: Update utility and pipeline step
 
@@ -185,3 +186,4 @@ If the database write that records a sent status fails after the ticket PUT, the
 | 2026-12-14 | 6 review | 1 finding fixed: member verification logs a same-status event each time it rechecks a MEMBER_REVIEW_REQUIRED case, so the ticket went back to JD2-Voided on every run. Now only a real status change, or this step's own record, counts (`statusSent`). Test 10 passes. |
 | 2026-12-14 | 6 | Approved Claim Amount added for STP cases only, from `totalApprovedAmt` in the IAS claim submit answer (owner). Non-STP stays empty until Get Claim Status has the amount. Test 11 passes. |
 | 2026-12-14 | 6 review | 3 findings. Fixed: the query loads only real status changes and this step's own records, so member review rechecks no longer pile up events. Fixed: Approved Claim Amount needs a claim number, so an STP claim that IAS rejected stays empty. Kept as a known limit: a failed record after a successful status PUT resends the status once. |
+| 2026-12-15 | 6 | Approved Claim Amount reads `Case.payAmt` (IAS `PAY_AMT`) for STP and non-STP claims. `CLAIM_APPROVED` (non-STP, JD3 approved it in IAS, found by the crontab job `ias-claim-approval`) gives JD3-Approved. A case with no amount sends nothing, so a value already on the ticket stays. |

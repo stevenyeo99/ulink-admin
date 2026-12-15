@@ -105,12 +105,15 @@ it('names the company and policy holder from the form, by the IAS policy holder 
   expect(names(undefined)).toEqual([null, null]);
 });
 
-it('writes the IAS approved total for an STP claim only', () => {
-  const created = (isStp, claimNo = 'CL-9') => caseAt('CLAIM_CREATED', { isStp, claimNo, iasClaimResult: { payload: { totalApprovedAmt: 18800.4 } } });
-  expect(ticketUpdateFor(created(true)).fields.cf_approved_claim_amount).toBe(18800);
-  expect(ticketUpdateFor(created(false)).fields.cf_approved_claim_amount).toBeNull();
-  expect(ticketUpdateFor(created(null)).fields.cf_approved_claim_amount).toBeNull();
-  expect(ticketUpdateFor(created(true, null)).fields.cf_approved_claim_amount).toBeNull(); // IAS rejected the submit
+it('writes what IAS paid (payAmt), for STP at submit and non-STP once JD3 approved it', () => {
+  // Sequelize gives a DECIMAL column as a string.
+  expect(ticketUpdateFor(caseAt('CLAIM_CREATED', { isStp: true, claimNo: 'CL-9', payAmt: '18800.40' })).fields.cf_approved_claim_amount).toBe(18800);
+  expect(ticketUpdateFor(caseAt('CLAIM_CREATED', { isStp: false, claimNo: 'CL-9' })).fields.cf_approved_claim_amount).toBeNull();
+  expect(ticketUpdateFor(caseAt('CLAIM_APPROVED', { isStp: false, claimNo: 'CL-9', payAmt: '0.00' })).fields.cf_approved_claim_amount).toBe(0);
+});
+
+it('sets JD3-Approved once JD3 approved a non-STP claim in IAS', () => {
+  expect(ticketUpdateFor(caseAt('CLAIM_APPROVED')).status).toBe('JD3-Approved');
 });
 
 it('writes None for a benefit type that is not dental or vision', () => {
