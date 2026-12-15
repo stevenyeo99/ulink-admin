@@ -40,7 +40,7 @@ async function persistApproval(caseRecord, approval) {
       prevStatus: 'CLAIM_CREATED',
       newStatus: 'CLAIM_APPROVED',
       message: `Claim ${caseRecord.claimNo} approved in IAS (${approval.filename}): ${amountsText(approval)}`,
-    });
+    }, { transaction });
   });
 }
 

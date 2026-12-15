@@ -18,11 +18,11 @@ AYA SOMPO - Reimbursement Claim Submission [IRRAWADDY GREEN TOWERS LIMITED] [AYA
 |---|------|--------|--------|------|--------|
 | 1 | Email policy list: Only these policies | Intake | Pass | 2026-12-15 | Ticket 7 became a case. Tickets 8 and 9 skipped with the right reasons. |
 | 2 | Email missing documents | Draft as private note, release as reply, JD1-Pending Doc, form fields, Open on customer reply | Pass | 2026-12-15 | Retest after a reset: the draft dropped the item marked OK, the customer was asked only for the medical report, ticket 10 at JD1-Pending Doc. A customer reply set it to Open. |
-| 3 | Email STP claim | All custom fields, JD2-Pending Approval, Claim Number, JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Not run | | |
+| 3 | Email STP claim | All custom fields, JD2-Pending Approval, Claim Number, JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Not run | 2026-12-15 | First try (ticket 11) was not STP: dev OP limit 1,000 MMK and an open review point. Ticket 11 moved to test 7. Run again after the OP limit is raised. |
 | 4 | Email member check fails | JD2-Voided, team notice as private note | Not run | | |
 | 5 | A status that Ops set by hand | The pipeline does not overwrite it | Not run | | |
 | 6 | API missing documents | New draft ticket at JD1-Pending Doc, release replies on the same ticket | Not run | | |
-| 7 | Email non-STP claim approved by JD3 | JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Not run | | |
+| 7 | Email non-STP claim approved by JD3 | JD3-Approved, Approved Claim Amount, Case Approved By STPAI | In progress | 2026-12-15 | Ticket 11, claim 2612150001 created, ticket at JD2-Pending Approval. Waits for JD3 approval in IAS staging. |
 
 Not in this round: the "All policies except these" mode, the claims group filter, the rejection amounts, the API claim with no images, the API approval job, and separate API and email policy lists.
 
