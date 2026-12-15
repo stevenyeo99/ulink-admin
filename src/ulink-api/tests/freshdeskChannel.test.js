@@ -3,7 +3,12 @@ jest.mock('../config', () => ({ freshdesk: { domain: 'x.freshdesk.com', apiKey: 
 const config = require('../config');
 jest.mock('../db/models', () => ({ EmailMessage: { findAll: jest.fn(async () => []) } }));
 const { EmailMessage } = require('../db/models');
-const { fetchNewSubmissions, sendReply, saveDraft } = require('../channels/freshdeskChannel');
+jest.mock('../modules/settings/settings', () => {
+  const actual = jest.requireActual('../modules/settings/settings');
+  return { ...actual, getSettings: jest.fn(async () => ({ ...actual.DEFAULTS })) };
+});
+const settings = require('../modules/settings/settings');
+const { fetchNewSubmissions, sendReply, saveDraft, subjectPolicyRefNo } = require('../channels/freshdeskChannel');
 
 const realFetch = global.fetch;
 afterEach(() => { global.fetch = realFetch; EmailMessage.findAll.mockImplementation(async () => []); });
@@ -297,5 +302,55 @@ describe('saveDraft', () => {
     global.fetch = freshdesk();
     expect(await saveDraft({ messageId: 'fd-conv:9', references: 'fd-ticket:4' }, draft)).toEqual({ messageId: 'fd-conv:90' });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://x.freshdesk.com/api/v2/tickets/4/notes']);
+  });
+});
+
+const AYAS_SUBJECT = 'AYA SOMPO - Reimbursement Claim Submission [DANISH REFUGEE COUNCIL] [AYA/YGN/AYH/26000002] [Thandar Oo] CRM:0001182';
+
+it('reads the policy reference number from the second [ ] of the claim subject', () => {
+  expect(subjectPolicyRefNo(AYAS_SUBJECT)).toBe('AYA/YGN/AYH/26000002');
+  expect(subjectPolicyRefNo(`FW: ${AYAS_SUBJECT}`)).toBe('AYA/YGN/AYH/26000002');
+  expect(subjectPolicyRefNo('Claim [DANISH REFUGEE COUNCIL]')).toBeNull();
+  expect(subjectPolicyRefNo('Claim [A] [  ]')).toBeNull();
+  expect(subjectPolicyRefNo(null)).toBeNull();
+});
+
+describe('email policy list (System settings)', () => {
+  const tickets = [
+    { ...ticket, id: 4, subject: AYAS_SUBJECT },
+    { ...ticket, id: 5, subject: AYAS_SUBJECT.replace('26000002', '26000099') },
+    { ...ticket, id: 6, subject: 'Claim for my visit' },
+  ];
+  const run = async (emailPolicyMode, emailPolicyRefNos) => {
+    settings.getSettings.mockResolvedValueOnce({ ...settings.DEFAULTS, emailPolicyMode, emailPolicyRefNos });
+    routeFetch({
+      '/tickets?updated_since=': reply(tickets.map((t) => ({ ...t, attachments: undefined }))),
+      '/tickets/4?include=requester': reply(tickets[0]),
+      '/tickets/5?include=requester': reply(tickets[1]),
+      '/tickets/6?include=requester': reply(tickets[2]),
+      '/conversations': reply([]),
+      'https://files/1': reply('pdf'),
+    });
+    const results = await fetchNewSubmissions(jest.fn(async () => ({ caseId: 7 })));
+    return { cases: results.filter((r) => !r.policySkipped).map((r) => r.externalId), skipped: results.filter((r) => r.policySkipped) };
+  };
+
+  it('takes every ticket while no list is saved', async () => {
+    expect((await run('include', [])).cases).toEqual(['ticket:4', 'ticket:5', 'ticket:6']);
+  });
+
+  it('only these policies: a listed policy gets in; another policy and a subject out of format are skipped', async () => {
+    const { cases, skipped } = await run('include', ['AYA/YGN/AYH/26000002', 'AYA/YGN/AYH/2600000']);
+    expect(cases).toEqual(['ticket:4']);
+    expect(skipped).toEqual([
+      expect.objectContaining({ ticketId: 5, reason: 'policy AYA/YGN/AYH/26000099 not allowed' }),
+      expect.objectContaining({ ticketId: 6, subject: 'Claim for my visit', reason: expect.stringMatching(/not in the claim format/) }),
+    ]);
+  });
+
+  it('all except these: a listed policy and a subject out of format are skipped', async () => {
+    const { cases, skipped } = await run('exclude', ['AYA/YGN/AYH/26000002']);
+    expect(cases).toEqual(['ticket:5']);
+    expect(skipped.map((r) => r.ticketId)).toEqual([4, 6]);
   });
 });

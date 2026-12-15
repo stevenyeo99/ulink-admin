@@ -3,6 +3,7 @@ const path = require('path');
 const { EmailMessage } = require('../db/models');
 const config = require('../config');
 const freshdesk = require('./freshdeskClient');
+const { getSettings, policyAllowed } = require('../modules/settings/settings');
 
 /**
  * Freshdesk channel adapter (docs/imp/CR/SYSTEM_6/freshdesk/FRESHDESK_EMAIL_PLAN.md).
@@ -101,6 +102,14 @@ async function submitOne(results, externalId, buildSubmission, onSubmission) {
   }
 }
 
+// The policy reference number of an AYAS claim ticket: the second [ ] value of its subject, for example
+// "AYA SOMPO - Reimbursement Claim Submission [COMPANY] [AYA/YGN/AYH/26000002] [Claimant] CRM:0001182" (fixed format,
+// owner 2026-12-15). The start text is not checked, so "FW: " or another dash does not lose a claim. Null: no such value.
+function subjectPolicyRefNo(subject) {
+  const values = [...String(subject || '').matchAll(/\[([^\]]*)\]/g)];
+  return values[1]?.[1].trim() || null;
+}
+
 async function fetchNewSubmissions(onSubmission) {
   const since = new Date(Date.now() - LOOKBACK_MS);
   const sinceParam = encodeURIComponent(since.toISOString().replace(/\.\d{3}Z$/, 'Z'));
@@ -115,6 +124,7 @@ async function fetchNewSubmissions(onSubmission) {
   );
   const results = [];
   const groupId = claimsGroupId();
+  const { emailPolicyMode, emailPolicyRefNos } = await getSettings();
   for (const listed of tickets) {
     const ticketExternalId = `ticket:${listed.id}`;
     // First message: only a ticket a member started inside the window. An old ticket that was only updated is not a
@@ -123,7 +133,15 @@ async function fetchNewSubmissions(onSubmission) {
     // known ticket are read below whatever its group is now.
     const isNewTicket = listed.source !== SOURCE_OUTBOUND_EMAIL && new Date(listed.created_at) >= since
       && (!groupId || listed.group_id === groupId);
-    if (isNewTicket && !known.has(`fd-ticket:${listed.id}`)) {
+    // System settings email policy list: a ticket of another policy, or not in the claim subject format, does not become
+    // a case. It stays in Freshdesk for Ops; the intake summary names it (its only trace). Read again on the next run.
+    const policy = subjectPolicyRefNo(listed.subject);
+    if (isNewTicket && !known.has(`fd-ticket:${listed.id}`) && !policyAllowed(emailPolicyMode, emailPolicyRefNos, policy, { missing: false })) {
+      results.push({
+        externalId: ticketExternalId, ok: true, policySkipped: true, ticketId: listed.id, subject: listed.subject ?? null,
+        reason: policy ? `policy ${policy} not allowed` : 'subject not in the claim format (no policy in the second [ ])',
+      });
+    } else if (isNewTicket && !known.has(`fd-ticket:${listed.id}`)) {
       const saved = await submitOne(
         results,
         ticketExternalId,
@@ -331,4 +349,4 @@ async function updateTicket(ticketId, { status, type, fields = {} }) {
   return Object.keys(change).length ? 'updated' : 'unchanged';
 }
 
-module.exports = { fetchNewSubmissions, sendReply, saveDraft, updateTicket };
+module.exports = { fetchNewSubmissions, sendReply, saveDraft, updateTicket, subjectPolicyRefNo };

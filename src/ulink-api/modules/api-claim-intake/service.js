@@ -1,7 +1,7 @@
 const { sequelize, Case, CaseEvent, ApiCaseStep, JobCheckpoint } = require('../../db/models');
 const { listApiClaims } = require('./iasClient');
 const { todayInIasTimezone } = require('../shared/iasDates');
-const { getSettings, normalizeListValue } = require('../settings/settings');
+const { getSettings, normalizeListValue, policyAllowed } = require('../settings/settings');
 
 // api-claim-intake: the entry point of the API case workflow (docs/imp/day1/api-case-workflow.md
 // section 6.1). Lists claims created in IAS through its API and turns each new one into an
@@ -124,7 +124,6 @@ async function run(range) {
   // System settings policy filter: all / include / exclude the listed policies (stored normalized; an empty list
   // filters nothing). A row without policyRefNo is kept.
   const { apiPolicyMode, apiPolicyRefNos } = await getSettings();
-  const policies = new Set(apiPolicyMode === 'all' ? [] : apiPolicyRefNos);
   const summary = { ...resolved, fetched: claims.length, inserted: 0, skippedExisting: 0, skippedInvalid: 0, skippedPolicy: 0, skippedPolicyClaims: [], errors: [] };
 
   for (const claim of claims) {
@@ -134,8 +133,7 @@ async function run(range) {
       continue;
     }
     const policy = claim.policyRefNo == null ? '' : normalizeListValue(claim.policyRefNo);
-    const listed = policies.has(policy);
-    if (policies.size > 0 && policy !== '' && (apiPolicyMode === 'exclude' ? listed : !listed)) {
+    if (!policyAllowed(apiPolicyMode, apiPolicyRefNos, policy, { missing: true })) {
       // Named in the run summary: a skipped claim never becomes a case, so this is its only trace.
       summary.skippedPolicy += 1;
       summary.skippedPolicyClaims.push({ clNo: claim.clNo, tpaCaseNumber: claim.tpaCaseNumber, policyRefNo: policy });

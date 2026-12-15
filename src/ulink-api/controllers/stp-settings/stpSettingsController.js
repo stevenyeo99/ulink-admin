@@ -1,5 +1,5 @@
 const { sequelize, StpRule, StpBlockedDiagnosis, StpBlockedBenefit } = require('../../db/models');
-const { getSettings, setSettings, settingError, WHOLE_NUMBERS } = require('../../modules/settings/settings');
+const { getSettings, setSettings, settingError, WHOLE_NUMBERS, POLICY_SETTINGS } = require('../../modules/settings/settings');
 
 // STP settings and System settings edited from the console (one form per page, one Save) — read by
 // ias-claim-preparation/stpEligibility.js and modules/settings. A change applies to cases whose claim is prepared after it.
@@ -88,8 +88,10 @@ function validateStpForm(body, existingRules) {
     if (error) errors.push(error);
     else switches[key] = value;
   }
-  // The list means nothing without its mode: a client that sends the list alone (an old console tab) could flip it.
-  if ('apiPolicyRefNos' in (body?.switches || {}) && !('apiPolicyMode' in body.switches)) errors.push('apiPolicyRefNos must be saved with apiPolicyMode.');
+  // A list means nothing without its mode: a client that sends the list alone (an old console tab) could flip it.
+  for (const [list, mode] of Object.entries(POLICY_SETTINGS)) {
+    if (list in (body?.switches || {}) && !(mode in body.switches)) errors.push(`${list} must be saved with ${mode}.`);
+  }
 
   return { errors, form: { rules, blockedDiagnoses, blockedBenefits, switches } };
 }

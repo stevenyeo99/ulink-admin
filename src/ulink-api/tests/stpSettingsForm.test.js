@@ -68,6 +68,8 @@ describe('validateStpForm', () => {
     expect(validateStpForm({ switches: { apiPolicyMode: 'exclude' } }, rules).errors).toEqual([]);
     expect(validateStpForm({ switches: { apiPolicyMode: 'only' } }, rules).errors).toEqual(['apiPolicyMode must be one of all, include, exclude.']);
     expect(validateStpForm({ switches: { apiPolicyMode: 'include', apiPolicyRefNos: ['POL-A', 'POL-B'] } }, rules).errors).toEqual([]);
+    expect(validateStpForm({ switches: { emailPolicyMode: 'exclude', emailPolicyRefNos: ['AYA/YGN/AYH/26000002'] } }, rules).errors).toEqual([]);
+    expect(validateStpForm({ switches: { emailPolicyRefNos: ['AYA/YGN/AYH/26000002'] } }, rules).errors).toEqual(['emailPolicyRefNos must be saved with emailPolicyMode.']);
     expect(validateStpForm({ switches: { apiPolicyMode: 'include', apiPolicyRefNos: 'POL-A' } }, rules).errors).toEqual(['apiPolicyRefNos must be a list of non-empty values.']);
     expect(validateStpForm({ switches: { apiPolicyMode: 'include', apiPolicyRefNos: ['POL-A', ' '] } }, rules).errors).toEqual(['apiPolicyRefNos must be a list of non-empty values.']);
     expect(validateStpForm({ switches: { apiPolicyMode: 'include', apiPolicyRefNos: ['POL-A', ' pol-a'] } }, rules).errors).toEqual(['apiPolicyRefNos has a value twice.']);

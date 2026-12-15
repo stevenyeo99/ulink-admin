@@ -61,6 +61,7 @@ ias-claim-preparation → ias-claim-creation → *email: JD3 / IAS rejection* �
 | **Decided by** | Rule |
 | **Status** | `EMAIL_RECEIVED` → `ATTACHMENTS_STORED` → `READY_FOR_DOCUMENT_READING` *Waiting to be read* |
 | **Replies** | A reply **with attachments** on a case waiting for the customer (*Documents incomplete*, *Check before emailing customer*, *Member check issue*, *Needs manual reading*, *Not a claim we handle*) → the case starts again from reading, with all documents. A reply **without** attachments on *Documents incomplete* → an automatic reminder. A reply on a case that is further along (e.g. already in IAS) does not restart it. |
+| **Policy list** | Email intake (Freshdesk) filters new claim tickets by the policy list on *System settings → Email cases: which policies* (`emailPolicyRefNos`, `emailPolicyMode`), a list of its own, so API and email can start on different policies. The policy is the second value in square brackets in the ticket subject, for example `[AYA/YGN/AYH/26000002]` in `AYA SOMPO - Reimbursement Claim Submission [COMPANY] [AYA/YGN/AYH/26000002] [Claimant] CRM:0001182`. An empty list means all policies. With *Only these policies*, a ticket of another policy is skipped. With *All policies except these*, a ticket of a listed policy is skipped. While a list is saved, a ticket whose subject has no second bracket value is skipped in both modes. A skipped ticket does not become a case: it stays in Freshdesk for Ops, and the email intake run lists it in `skippedPolicyTickets`. Replies on a ticket that is already a case are always read. |
 | **On failure** | The message stays unread and is retried next run. |
 
 ### 2.2 Claim recognition — `claim-recognition`
@@ -379,6 +380,7 @@ Team emails go to `INTERNAL_REVIEW_EMAIL` (+ the route's CC), start with "(ULINK
 | Work on email cases / API cases | Console → System settings | On | Off: that pipeline doesn't run (cron or Run) and its tab is hidden on the work pages; its cases are kept |
 | API cases: email the customer about missing documents | Console → System settings | On | Off: ULINK contacts the customer; team still emailed (section 3) |
 | Read new emails (mailbox or Freshdesk) | Console → System settings | On | Off: email-intake (email pipeline) is skipped (no `.env` change, no restart) |
+| Email cases: which policies | Console → System settings | All policies | Freshdesk only. Only these policies / All policies except these, read from the second [ ] value of the ticket subject. While a list is saved, a subject with no second [ ] value is skipped. A skipped ticket stays in Freshdesk (`skippedPolicyTickets` in the email intake run) |
 | API cases: which policies | Console → System settings | All policies | Only these policies: claim intake skips the claims of other policies. All policies except these (`apiPolicyMode` = `exclude`): it skips the claims of the listed policies (`policyRefNo` on the IAS claim list row; a row without it is kept). IAS does not send the field yet |
 | `IMAP_HOST` | `.env` | — | Empty: no inbox — email-intake is skipped |
 | `CONSOLE_UPLOAD_METHOD` | `.env` | `folder` | `folder` or `cl-upload` |

@@ -268,9 +268,11 @@ async function run({ repliesOnly = false } = {}) {
   if (notConfigured) throw new Error(`email-intake: ${notConfigured}`);
   const results = await getChannelAdapter().fetchNewSubmissions((submission) => persistSubmission(submission, { repliesOnly }));
   const left = results.filter((r) => r.ok && r.leaveUnseen).length;
-  const processed = results.filter((r) => r.ok).length - left;
+  // New tickets the email policy list keeps out (Freshdesk): they never become cases, so the summary names them.
+  const skippedPolicyTickets = results.filter((r) => r.policySkipped).map(({ ticketId, subject, reason }) => ({ ticketId, subject, reason }));
+  const processed = results.filter((r) => r.ok && !r.policySkipped).length - left;
   const errors = results.filter((r) => !r.ok).map((r) => ({ externalId: r.externalId, error: r.error }));
-  return repliesOnly ? { processed, leftForEmailPipeline: left, errors } : { processed, errors };
+  return repliesOnly ? { processed, leftForEmailPipeline: left, skippedPolicyTickets, errors } : { processed, skippedPolicyTickets, errors };
 }
 
 module.exports = { run, notConfiguredReason, persistSubmission };

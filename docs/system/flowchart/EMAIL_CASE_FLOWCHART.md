@@ -12,7 +12,7 @@ When an email job, status, stop, switch or email changes, update this file in th
 
 This part is for business users. The chart below has the detail.
 
-1. A member emails a claim with the claim form, vouchers and medical documents. The system saves the email and its files.
+1. A member emails a claim with the claim form, vouchers and medical documents. The system saves the email and its files. On Freshdesk, a policy list on the System settings page can limit which policies the system takes. The policy number is the second value in square brackets in the subject. A ticket of another policy stays in Freshdesk for Ops.
 2. The AI reads every page. If the email is not a claim that ULINK handles, the system tells the sender to contact customer service. If the AI cannot read the documents well, a person reads them.
 3. The member gets an email that says the claim was received.
 4. The system checks the member in IAS: the member, the policy, the coverage, the bank details and the balance. If something does not match, a person checks the case.
@@ -32,7 +32,7 @@ flowchart TD
   classDef done fill:#e3f2ea,stroke:#3f8a5f,color:#1d2430
   classDef mail fill:#efe9f8,stroke:#7a5ea8,color:#1d2430
 
-  A[1 · Email intake<br/>mailbox or Freshdesk → files stored<br/>READY_FOR_DOCUMENT_READING]:::job --> C[2 · Claim recognition<br/>AI reads every page]:::job
+  A[1 · Email intake<br/>mailbox or Freshdesk → files stored<br/>Freshdesk: email policy list<br/>READY_FOR_DOCUMENT_READING]:::job --> C[2 · Claim recognition<br/>AI reads every page]:::job
   C -->|not a claim we handle| NR([NOT_RECOGNIZED]):::done
   NR -.-> E1[/Customer: not recognized,<br/>contact customer service/]:::mail
   C -->|too long / unreadable| MR{{MANUAL_REVIEW}}:::stop
@@ -109,4 +109,5 @@ flowchart TD
 - If the claim form text gives no diagnosis code (R69), or only "unwell" (R53), claim preparation tries the doctor's note text. A sure code from the note can go STP when every other condition is met. The AI summary and the STP line say that it came from the note.
 - A person's decision at a stop marks the case. The email review lane then runs the same jobs at once, on marked cases only.
 - The claim approval job (`/api/jobs/ias-claim-approval/run`) is not part of the pipelines: crontab calls it. It asks IAS Get Claim Status for each non-STP claim that waits for JD3. When the claim has its settlement row (`CL_STATUS_FC` with a CSR file), the job saves `PAY_AMT` and `REJ_AMT` on the case. A rejection is `REJ_AMT` above zero. The job downloads no CSR and sends no customer email.
+- Email intake (Freshdesk) filters new claim tickets by the policy list on *System settings → Email cases: which policies* (`emailPolicyRefNos`, `emailPolicyMode`), a list of its own, so API and email can start on different policies. The policy is the second value in square brackets in the ticket subject, for example `[AYA/YGN/AYH/26000002]` in `AYA SOMPO - Reimbursement Claim Submission [COMPANY] [AYA/YGN/AYH/26000002] [Claimant] CRM:0001182`. An empty list means all policies. With *Only these policies*, a ticket of another policy is skipped. With *All policies except these*, a ticket of a listed policy is skipped. While a list is saved, a ticket whose subject has no second bracket value is skipped in both modes. A skipped ticket does not become a case: it stays in Freshdesk for Ops, and the email intake run lists it in `skippedPolicyTickets`. Replies on a ticket that is already a case are always read.
 - When a job fails because IAS, the console or LM Studio does not answer, the case keeps its status. The next pipeline run tries again.

@@ -54,10 +54,18 @@ const DEFAULTS = {
   // A row with no policyRefNo (IAS has not added the field yet) is kept, so a missing field never drops a claim.
   apiPolicyMode: 'include',
   apiPolicyRefNos: [],
+  // Email cases (Freshdesk): the same choice for new claim tickets, on a list of its own (owner, 2026-12-15: API can
+  // start on policy A and email on policy B). The policy is the second [ ] value of the AYAS claim subject. While a
+  // list is saved, a ticket whose subject has no such value is skipped in both modes (owner).
+  emailPolicyMode: 'include',
+  emailPolicyRefNos: [],
 };
 
 // Settings that take one of a fixed set of values.
-const CHOICES = { apiPolicyMode: ['all', 'include', 'exclude'] };
+const POLICY_MODES = ['all', 'include', 'exclude'];
+const CHOICES = { apiPolicyMode: POLICY_MODES, emailPolicyMode: POLICY_MODES };
+// Each policy list and the mode that gives it its meaning: saved together (stpSettingsController).
+const POLICY_SETTINGS = { apiPolicyRefNos: 'apiPolicyMode', emailPolicyRefNos: 'emailPolicyMode' };
 
 // Settings that are whole numbers in a range (the rest of the numbers are shares 0–1). Sent to the console with the
 // settings, so its form checks the same ranges.
@@ -82,6 +90,15 @@ const lastReadSettings = () => lastRead;
 
 // How a list setting's values are compared: case and spaces around a value don't matter.
 const normalizeListValue = (value) => String(value).trim().toUpperCase();
+
+// Whether a claim of `policy` passes a policy list setting: mode all, include or exclude, list stored normalized. Mode
+// all or an empty list lets every claim in. A claim with no policy: `missing` says (API keeps it, email skips it).
+function policyAllowed(mode, list, policy, { missing }) {
+  if (mode === 'all' || list.length === 0) return true;
+  const value = policy == null ? '' : normalizeListValue(policy);
+  if (value === '') return missing;
+  return list.includes(value) === (mode === 'include');
+}
 
 // Why a value can't be saved, or null. Each setting takes the type of its default; the threshold is a share 0–1,
 // the working-day limit a whole number in its range.
@@ -111,4 +128,4 @@ async function setSettings(changes, updatedBy, { transaction } = {}) {
   }
 }
 
-module.exports = { getSettings, lastReadSettings, setSettings, settingError, normalizeListValue, DEFAULTS, SOURCE_SETTING, WHOLE_NUMBERS };
+module.exports = { getSettings, lastReadSettings, setSettings, settingError, normalizeListValue, policyAllowed, POLICY_SETTINGS, DEFAULTS, SOURCE_SETTING, WHOLE_NUMBERS };

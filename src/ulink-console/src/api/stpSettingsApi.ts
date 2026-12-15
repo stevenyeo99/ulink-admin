@@ -48,6 +48,9 @@ export interface Switches {
   // API cases: all policies, only the listed ones (include), or all but the listed ones (exclude); an empty list filters nothing.
   apiPolicyMode: 'all' | 'include' | 'exclude';
   apiPolicyRefNos: string[];
+  // Email cases (Freshdesk): the same choice on its own list; the policy is the second [ ] value of the claim subject.
+  emailPolicyMode: 'all' | 'include' | 'exclude';
+  emailPolicyRefNos: string[];
   // At or below this (0–1) the AI counts as unsure (SYSTEM_4 E4-07).
   aiConfidenceThreshold: number;
   // A case waiting longer than this many working days is overdue (SYSTEM_4 E4-19 / E6; default 2 until ULINK sets it).

@@ -33,7 +33,26 @@ it('is configured once IMAP_HOST is set', async () => {
   config.channel.driver = 'imap_smtp';
   config.imap.host = 'imap.example.com';
   expect(await emailIntake.notConfiguredReason()).toBeNull();
-  await expect(emailIntake.run()).resolves.toEqual({ processed: 0, errors: [] });
+  await expect(emailIntake.run()).resolves.toEqual({ processed: 0, skippedPolicyTickets: [], errors: [] });
+});
+
+it('counts the tickets the email policy list skipped apart from duplicates and replies left unseen', async () => {
+  config.channel.driver = 'imap_smtp';
+  config.imap.host = 'imap.example.com';
+  require('../channels').getChannelAdapter.mockReturnValueOnce({
+    fetchNewSubmissions: jest.fn(async () => [
+      { externalId: 'ticket:1', ok: true, caseId: 7 },
+      { externalId: 'ticket:2', ok: true, skipped: true }, // a duplicate
+      { externalId: 'conv:3', ok: true, skipped: 'not a reply to an API case', leaveUnseen: true },
+      { externalId: 'ticket:4', ok: true, policySkipped: true, ticketId: 4, subject: 'Claim', reason: 'policy X not allowed' },
+    ]),
+  });
+  await expect(emailIntake.run({ repliesOnly: true })).resolves.toEqual({
+    processed: 2,
+    leftForEmailPipeline: 1,
+    skippedPolicyTickets: [{ ticketId: 4, subject: 'Claim', reason: 'policy X not allowed' }],
+    errors: [],
+  });
 });
 
 it('reads nothing when the mailbox is switched off on the System settings page', async () => {
