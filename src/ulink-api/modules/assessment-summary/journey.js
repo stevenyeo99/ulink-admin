@@ -12,7 +12,9 @@ const { describeBarcodes } = require('../shared/barcodeFields');
 const IAS_ACCEPTED = {
   CLAIM_CREATED: 'Claim {claimNo} created in IAS.',
   CSR_SENT: 'Claim {claimNo} created in IAS.',
+  CLAIM_APPROVED: 'Claim {claimNo} created in IAS.',
   API_CLAIM_REVISED: 'Claim {claimNo} revised in IAS.',
+  API_CLAIM_APPROVED: 'Claim {claimNo} revised in IAS.',
   API_AWAITING_CSR: 'Claim {claimNo} revised in IAS.',
   API_CSR_SENT: 'Claim {claimNo} revised in IAS.',
   API_CLAIM_SUSPENDED: 'Claim {claimNo} revised in IAS with suspense (documents missing).',

@@ -33,6 +33,7 @@ const EMAIL_JOBS = {
   'ias-claim-preparation': '../modules/ias-claim-preparation/service',
   'ias-claim-creation': '../modules/ias-claim-creation/service',
   'ias-claim-stp': '../modules/ias-claim-stp/service',
+  'ias-claim-approval': '../modules/ias-claim-approval/service',
 };
 
 // currentStatus may be 'X', ['X', 'Y'] or { [Op.in]: [...] }; anything else (Op.like, Op.ne, ...)

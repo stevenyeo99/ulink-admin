@@ -24,6 +24,8 @@ const apiConsoleBarcodeService = require('../../modules/api-console-barcode/serv
 const apiClaimPreparationService = require('../../modules/api-claim-preparation/service');
 const apiClaimRevisionService = require('../../modules/api-claim-revision/service');
 const apiClaimStpService = require('../../modules/api-claim-stp/service');
+const iasClaimApprovalService = require('../../modules/ias-claim-approval/service');
+const apiClaimApprovalService = require('../../modules/api-claim-approval/service');
 
 const router = express.Router();
 
@@ -1024,5 +1026,33 @@ router.use('/api-claim-revision', createJobRouter('api-claim-revision', apiClaim
  *         description: Lock cleared
  */
 router.use('/api-claim-stp', createJobRouter('api-claim-stp', apiClaimStpService));
+
+/**
+ * @openapi
+ * /api/jobs/ias-claim-approval/run:
+ *   post:
+ *     tags: [jobs]
+ *     summary: Start the ias-claim-approval job (fire-and-forget) — non-STP claims, email and API, run by crontab
+ *     description: >
+ *       Not part of the pipelines: crontab calls it. For each non-STP claim waiting for JD3 (email CLAIM_CREATED,
+ *       API API_CLAIM_REVISED), asks IAS claim status. Once the claim has its settlement row (CL_STATUS_FC with a
+ *       CSR file), saves PAY_AMT / REJ_AMT on the case (payAmt, rejAmt) and moves it to CLAIM_APPROVED /
+ *       API_CLAIM_APPROVED. A rejection is REJ_AMT above zero. No CSR download and no customer email. Not approved
+ *       yet is a normal wait; an IAS error leaves the case for the next run.
+ *     responses:
+ *       200:
+ *         description: Started, or skipped because a prior run is still in progress
+ *
+ * /api/jobs/ias-claim-approval/release:
+ *   post:
+ *     tags: [jobs]
+ *     summary: Manually clear a stuck ias-claim-approval lock
+ *     responses:
+ *       200:
+ *         description: Lock cleared
+ */
+router.use('/ias-claim-approval', createJobRouter('ias-claim-approval', {
+  run: async () => ({ email: await iasClaimApprovalService.run(), api: await apiClaimApprovalService.run() }),
+}));
 
 module.exports = router;

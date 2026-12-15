@@ -9,6 +9,10 @@ Cron runs the two ulink-api pipelines and their two review lanes on a schedule. 
 | **API cases** | `POST http://127.0.0.1:<port>/api/jobs/api-pipeline/run` | at :07 and :37 (every 30 min, offset from email) |
 | Email review lane (retry) | `POST http://127.0.0.1:<port>/api/jobs/review-pipeline/run` | every 3 min (`*/3`) |
 | API review lane (retry) | `POST http://127.0.0.1:<port>/api/jobs/api-review-pipeline/run` | every 3 min (`1-59/3`, offset from email) |
+| Claim approval (non-STP, email and API) | `POST http://127.0.0.1:<port>/api/jobs/ias-claim-approval/run` | at :17 and :47 (every 30 min) |
+
+The claim approval job is not part of a pipeline. It asks IAS whether JD3 approved each waiting non-STP claim, and
+saves the paid and rejected amounts (`PAY_AMT`, `REJ_AMT`). It makes one IAS call for each waiting claim.
 
 The review lanes (SYSTEM_5, `docs/imp/CR/SYSTEM_5/PRD/REVIEW_LANE_PRD.md`) process the cases a person decided. A
 person's save already starts its lane. The cron is the retry: it picks up a case whose run failed or was skipped. A
@@ -51,6 +55,8 @@ cat > ~/uat/crontab.txt <<'EOF'
 # Review lanes (SYSTEM_5): retry decided cases every 3 min, email and API one minute apart.
 */3 * * * *    curl -fsS -m 30 -X POST http://127.0.0.1:3088/api/jobs/review-pipeline/run     >/dev/null 2>>/home/ulinkai/uat/cron-errors.log
 1-59/3 * * * * curl -fsS -m 30 -X POST http://127.0.0.1:3088/api/jobs/api-review-pipeline/run >/dev/null 2>>/home/ulinkai/uat/cron-errors.log
+# Claim approval: non-STP claims approved by JD3 in IAS (PAY_AMT, REJ_AMT), at :17 and :47.
+17,47 * * * *  curl -fsS -m 30 -X POST http://127.0.0.1:3088/api/jobs/ias-claim-approval/run >/dev/null 2>>/home/ulinkai/uat/cron-errors.log
 EOF
 cat ~/uat/crontab.txt
 ```
@@ -106,13 +112,14 @@ own lock after 15 minutes. To release it at once: `review-pipeline/release` or `
 
 ## Prod (later)
 
-Add prod's four lines to the same file and reinstall — port **3089**, its own error log:
+Add prod's five lines to the same file and reinstall — port **3089**, its own error log:
 
 ```cron
 */10 * * * *  curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/pipeline/run     >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
 7,37 * * * *  curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/api-pipeline/run >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
 */3 * * * *    curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/review-pipeline/run     >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
 1-59/3 * * * * curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/api-review-pipeline/run >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
+17,47 * * * *  curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/ias-claim-approval/run >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
 ```
 
 Keep both environments' lines in one file (`~/uat/crontab.txt`, or rename it `~/crontab.txt`) — `crontab <file>`
@@ -123,4 +130,5 @@ always replaces the whole crontab.
 - [ ] UAT installed — waiting for the decision to stop local pipelines (2026-10-14).
 - [ ] UAT review lane retry lines (SYSTEM_5, 2026-10-27): add them with the release that runs migrations
   `20261027110000-review-lane` and `20261027120000-email-review-lane`.
+- [ ] UAT claim approval line (2026-12-15): add it with the release that runs migration `20261215100000-case-pay-rej-amt`.
 - [ ] Prod — after runbook Part 7.

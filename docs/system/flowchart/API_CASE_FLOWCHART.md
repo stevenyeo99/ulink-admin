@@ -19,7 +19,7 @@ This part is for business users. The chart below has the detail.
 5. The system checks that every required document is there. If documents are missing, the system holds the request with the list as a draft. A person reads it on the case page and releases it. Then the member gets the email, and the claim goes on to IAS as suspended. If a person must check the documents first, the same stop also shows the claim preparation findings (diagnosis code, voucher benefits, vitamins), so the person decides both on one page and saves once. When the member replies with the documents, the system takes them as an upload and checks the case again.
 6. The system sends any new documents to the IAS console.
 7. The system prepares the claim and revises it in IAS. Missing documents do not stop this step: the claim waits in IAS as suspended until the documents come.
-8. A straight-through claim (STP) needs no person to approve it. For an STP claim, the system gets the settlement report from IAS and emails it to the member. Any other claim waits for a JD3 approver in IAS.
+8. A straight-through claim (STP) needs no person to approve it. For an STP claim, the system gets the settlement report from IAS and emails it to the member. Any other claim waits for a JD3 approver in IAS. A separate job, run by crontab, asks IAS about these claims. When JD3 approved a claim, the system saves the paid and rejected amounts, and the case shows "Approved in IAS".
 
 ## Flow
 
@@ -85,6 +85,8 @@ flowchart TD
   W -->|older upload not in<br/>the console in time| UNC{{API_UPLOAD_NOT_IN_CONSOLE}}:::stop
   I -->|complete, not STP| R([API_CLAIM_REVISED<br/>JD3 approves in IAS]):::done
   R -.-> E6[/Team: claim ready for review/]:::mail
+  R --> AP[Claim approval · crontab<br/>IAS settlement row → PAY_AMT, REJ_AMT]:::job
+  AP --> APD([API_CLAIM_APPROVED]):::done
   I -->|IAS refused| RF{{API_CLAIM_REVISION_FAILED}}:::stop
   RF -.-> E7[/Team: claim submit issue/]:::mail
   I -->|complete, STP| AW([API_AWAITING_CSR<br/>waits for the settlement report]):::done
@@ -131,4 +133,5 @@ flowchart TD
 - Claim intake filters claims by the policy list on *System settings → API cases: which policies* (`apiPolicyRefNos`). An empty list means all policies. With *Only these policies*, claims of other policies are skipped. With *All policies except these* (`apiPolicyMode` = `exclude`), claims of the listed policies are skipped. A skipped claim does not become a case, and it is counted as `skippedPolicy` in the run summary. A claim row with no `policyRefNo` is kept. IAS does not send `policyRefNo` on the claim list yet, so the filter has no effect until it does.
 - Team emails and the settlement report for API cases always go by SMTP, also when `CHANNEL_DRIVER=freshdesk`. Team emails go to `INTERNAL_REVIEW_EMAIL`. Other member emails go through the channel. On Freshdesk, the first member email creates the case's ticket, and later member emails reply in it.
 - While the mailbox is on, member reply intake (`api-reply-intake`) reads the member's email replies at the case-page upload statuses. It reads only replies that came after the first released request to the member (`MISSING_DOCUMENTS`). A reply with new files is taken as a case-page upload, but it waits for the normal pipeline run, not the review lane. A reply with no new file holds the missing documents list again at `API_REQUEST_REVIEW`. If the upload refuses the files (wrong type, more than 10 files, more than 20 MB), the case keeps waiting and the team gets an email. When the mailbox is off or not set up, the step is skipped. While email cases are off, the API pipeline also reads the mailbox (`api-mailbox-replies`, replies-only, under the `email-intake` lock) before this step. It stores only replies that join an API case. Every other email stays for the email pipeline.
+- The claim approval job (`/api/jobs/ias-claim-approval/run`) is not part of the pipelines: crontab calls it. It asks IAS Get Claim Status for each non-STP claim that waits for JD3. When the claim has its settlement row (`CL_STATUS_FC` with a CSR file), the job saves `PAY_AMT` and `REJ_AMT` on the case. A rejection is `REJ_AMT` above zero. The job downloads no CSR and sends no customer email.
 - When a job fails because IAS, the console or LM Studio does not answer, the case keeps its status. The next pipeline run tries again.

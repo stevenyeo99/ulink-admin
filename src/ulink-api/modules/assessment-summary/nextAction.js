@@ -125,6 +125,9 @@ function nextAction(fields = {}, summary = null, events = []) {
     case 'API_CLAIM_REVISED':
       if (fields.isStp) return wait('Nothing to do — STP; the settlement report follows.');
       return act(`JD3 approves the claim in IAS.${stpReasons ? ` Not STP because: ${stpReasons}` : ''}`, 'JD3');
+    case 'CLAIM_APPROVED':
+    case 'API_CLAIM_APPROVED':
+      return wait(`Nothing to do — JD3 approved it in IAS: paid ${fields.payAmt ?? 'not given'}, rejected ${fields.rejAmt ?? 'not given'}.`);
     case 'CSR_SENT':
     case 'API_CSR_SENT':
       return wait('Nothing to do — paid by STP; the settlement report was sent.');

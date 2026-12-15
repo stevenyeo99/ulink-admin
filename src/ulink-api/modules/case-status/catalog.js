@@ -54,6 +54,8 @@ const CASE_STATUSES = {
   BALANCE_REVIEW: status('claim', 'needs_review', 'Balance changed before the claim', "The member balance dropped while the case waited for its documents: a voucher no longer fits. Bypass it with a reason (the claim then needs approval, never STP); the claim is then prepared. It goes on by itself if the balance becomes enough."),
   CLAIM_PAYLOAD_PREPARED: status('claim', 'in_progress', 'Claim prepared', 'The IAS claim is built and about to be submitted.'),
   CLAIM_CREATED: status('claim', 'done', 'Created in IAS', 'The claim is in IAS. Non-STP: waiting for JD3 approval. STP: the settlement report follows.'),
+  // Non-STP: JD3 approved it in IAS; ias-claim-approval saved what IAS paid and rejected (payAmt, rejAmt).
+  CLAIM_APPROVED: status('claim', 'done', 'Approved in IAS', 'JD3 approved the claim in IAS; the paid and rejected amounts are from IAS.'),
   CLAIM_SUBMIT_FAILED: status('claim', 'failed', 'IAS rejected the claim', 'IAS rejected the submission; the reason was emailed to the internal team.'),
   CSR_SENT: status('stp', 'done', 'Settlement report sent', 'STP claim: the settlement report was emailed to the customer.'),
 
@@ -90,6 +92,7 @@ const CASE_STATUSES = {
   API_CLAIM_PAYLOAD_PREPARED: status('claim', 'in_progress', 'Revision prepared', 'The IAS claim revision is built and about to be sent.'),
   API_CLAIM_SUSPENDED: status('claim', 'waiting_customer', 'Documents incomplete', "Revised in IAS with suspense; the missing documents are asked for, and the case continues once they are in the IAS console (uploaded on the case page or by the customer)."),
   API_CLAIM_REVISED: status('claim', 'done', 'Revised in IAS', 'Documents are complete; handed to JD3 for approval in IAS.'),
+  API_CLAIM_APPROVED: status('claim', 'done', 'Approved in IAS', 'JD3 approved the claim in IAS; the paid and rejected amounts are from IAS.'),
   API_CLAIM_REVISION_FAILED: status('claim', 'failed', 'IAS rejected the revision', 'IAS rejected the revision; the reason was emailed to the internal team.'),
   API_AWAITING_CSR: status('stp', 'in_progress', 'Waiting for settlement report', 'STP claim: waiting for IAS to produce the settlement report.'),
   API_CSR_SENT: status('stp', 'done', 'Settlement report sent', 'STP claim: the settlement report was emailed to the customer.'),
@@ -101,7 +104,7 @@ function codesInGroup(group) {
 }
 
 // The Overview chart's outcome of a case (2026-10-18), for business users: paid straight through, waiting for JD3's
-// approval, waiting for the customer's documents, or still being processed (being read, waiting for a person, failed).
+// approval (or approved by JD3), waiting for the customer's documents, or still being processed (being read, waiting for a person, failed).
 // Same rules as the Approvals page: an email claim created in IAS is STP or JD3 by its isStp; an API claim revised in
 // IAS is always JD3 (API STP goes on to API_AWAITING_CSR).
 const STP_STATUSES = new Set(['CSR_SENT', 'API_AWAITING_CSR', 'API_CSR_SENT']);
@@ -110,7 +113,7 @@ const OUTCOMES = ['stp', 'approval', 'incomplete', 'processing'];
 
 function outcomeOf(status, isStp) {
   if (STP_STATUSES.has(status) || (status === 'CLAIM_CREATED' && isStp === true)) return 'stp';
-  if (status === 'CLAIM_CREATED' || status === 'API_CLAIM_REVISED') return 'approval';
+  if (['CLAIM_CREATED', 'API_CLAIM_REVISED', 'CLAIM_APPROVED', 'API_CLAIM_APPROVED'].includes(status)) return 'approval';
   if (INCOMPLETE_STATUSES.has(status)) return 'incomplete';
   return 'processing';
 }

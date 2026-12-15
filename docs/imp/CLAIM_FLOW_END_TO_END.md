@@ -146,7 +146,7 @@ ias-claim-preparation → ias-claim-creation → *email: JD3 / IAS rejection* �
 | **Emails** | The settlement report (PDF attached) to the **customer**. |
 | **Audit** | The final AI assessment (the whole journey) is saved on the case history. |
 
-A **non-STP** claim ends at *Created in IAS*: JD3 approves it in IAS. ULINK can't see that approval.
+A **non-STP** claim waits at *Created in IAS* until JD3 approves it in IAS. The claim approval job (`ias-claim-approval`, run by crontab, not by the pipeline) asks IAS Get Claim Status. When the claim has its settlement row (`CL_STATUS_FC` with a CSR file), the job saves `PAY_AMT` and `REJ_AMT` on the case and moves it to `CLAIM_APPROVED` *Approved in IAS* (API: `API_CLAIM_REVISED` → `API_CLAIM_APPROVED`). A rejection is `REJ_AMT` above zero. An STP claim saves `totalApprovedAmt` and `totalRejectedAmt` from the submit or revise answer.
 
 ---
 
