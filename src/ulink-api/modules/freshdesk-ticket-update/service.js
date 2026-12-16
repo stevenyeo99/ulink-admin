@@ -1,5 +1,6 @@
 const { Op, col } = require('sequelize');
-const { Case, CaseEvent, EmailThread, EmailMessage } = require('../../db/models');
+const { Case, CaseEvent, EmailThread, EmailMessage, ApiCaseStep } = require('../../db/models');
+const { apiCaseView } = require('../api-pipeline/caseView');
 const config = require('../../config');
 const freshdesk = require('../../channels/freshdeskClient');
 const { updateTicket } = require('../../channels/freshdeskChannel');
@@ -7,8 +8,9 @@ const { todayInIasTimezone } = require('../shared/iasDates');
 
 /**
  * freshdesk-ticket-update: shows an email case's progress on its Freshdesk ticket, as the ticket status, type and
- * custom fields (Rules in docs/imp/CR/SYSTEM_6/freshdesk/FRESHDESK_TICKET_UPDATE_PLAN.md). Email cases only; API cases
- * are out of scope. Runs once at the end of each pipeline run (modules/pipeline/service.js).
+ * custom fields (Rules in docs/imp/CR/SYSTEM_6/freshdesk/FRESHDESK_TICKET_UPDATE_PLAN.md). Email cases, and API cases that
+ * have a ticket (API_TICKET_PLAN.md Phase 2). Runs once at the end of each pipeline run, for that pipeline's cases
+ * (modules/pipeline/service.js).
  * Fields and type are compared with the live ticket, so a repeat run changes nothing. A status is sent once each time
  * the case reaches it, and the send is recorded as a case event: a status that Ops set by hand later stays
  * (owner, 2026-12-14). No database column is needed.
@@ -30,8 +32,22 @@ const TICKET_STATUS = {
   CLAIM_APPROVED: 'JD3-Approved',
 };
 
+// API case status -> Freshdesk status (owner, 2026-12-16, API_TICKET_PLAN.md). Any other status leaves the ticket as it is.
+const API_TICKET_STATUS = {
+  API_INCOMPLETE: 'JD1-Pending Doc',
+  // Revised in IAS with suspense: still waiting for the member's documents.
+  API_CLAIM_SUSPENDED: 'JD1-Pending Doc',
+  API_CLAIM_REVISED: 'JD2-Pending Approval',
+  API_CSR_SENT: 'JD3-Approved',
+  API_CLAIM_APPROVED: 'JD3-Approved',
+};
+
 // Before recognition, or not a claim: the ticket gets no type and no fields.
-const NOT_A_CLAIM_YET = ['EMAIL_RECEIVED', 'ATTACHMENTS_STORED', 'READY_FOR_DOCUMENT_READING', 'NOT_RECOGNIZED', 'MANUAL_REVIEW'];
+// An API case is not a claim yet until recognition read it (no recognizedType): API_REQUEST_REVIEW and API_NO_DOCUMENTS
+// come before the reading when the console has no images, and the no-documents request can open the ticket.
+const NOT_A_CLAIM_YET = ['EMAIL_RECEIVED', 'ATTACHMENTS_STORED', 'READY_FOR_DOCUMENT_READING', 'NOT_RECOGNIZED', 'MANUAL_REVIEW',
+  'API_MANUAL_REVIEW'];
+const notAClaimYet = (c) => NOT_A_CLAIM_YET.includes(c.currentStatus) || (c.source === 'API' && !c.recognizedType);
 
 const STPAI = 'STPAI';
 const DENTAL_OR_VISION = { DT: 'Dental Claim', VS: 'Vision Claim' };
@@ -83,18 +99,34 @@ const FIELDS = {
   cf_case_approved_by: (c) => (['CSR_SENT', 'CLAIM_APPROVED'].includes(c.currentStatus) ? STPAI : null),
 };
 
+// API cases: the email rules, except where an email meaning does not carry over (owner, 2026-12-16). The claim number
+// exists from intake, so Case Done By waits for the IAS revision. ULINK uploads nothing to the console.
+const API_DONE = ['API_CLAIM_REVISED', 'API_AWAITING_CSR', 'API_CSR_SENT', 'API_CLAIM_APPROVED'];
+const API_FIELDS = {
+  ...FIELDS,
+  cf_ayasompo_case_number: (c) => c.tpaCaseNumber,
+  cf_claim_submitted_date: (c, facts) => facts.submittedDate,
+  cf_no_of_documents: (c, facts) => facts.pageCount,
+  cf_claims_uploaded_date: () => null,
+  cf_case_uploaded_by: () => null,
+  cf_case_done_by: (c) => (API_DONE.includes(c.currentStatus) ? STPAI : null),
+  cf_case_approved_by: (c) => (['API_CSR_SENT', 'API_CLAIM_APPROVED'].includes(c.currentStatus) ? STPAI : null),
+};
+
 /**
  * What the ticket must show for this case: { status, type, fields }.
  * facts: what the case row does not hold, read with it: receivedAt (the ticket's first email), completedAt (the
- * first MEMBER_VERIFIED event, all document checks passed) and statusSent (this step already sent the ticket status
- * for the case's current status).
+ * first MEMBER_VERIFIED event, all document checks passed; API: the first API_DOCUMENTS_VERIFIED) and statusSent (this
+ * step already sent the ticket status for the case's current status). API only: submittedDate (IAS crtDate) and
+ * pageCount (console pages downloaded). An API caseRecord carries its job outputs (apiCaseView) on the row's names.
  */
 function ticketUpdateFor(caseRecord, facts = {}) {
-  if (NOT_A_CLAIM_YET.includes(caseRecord.currentStatus)) return { status: null, type: null, fields: {} };
+  if (notAClaimYet(caseRecord)) return { status: null, type: null, fields: {} };
+  const api = caseRecord.source === 'API';
   return {
-    status: facts.statusSent ? null : TICKET_STATUS[caseRecord.currentStatus] || null,
+    status: facts.statusSent ? null : (api ? API_TICKET_STATUS : TICKET_STATUS)[caseRecord.currentStatus] || null,
     type: 'Claim Submission',
-    fields: Object.fromEntries(Object.entries(FIELDS).map(([name, value]) => [name, value(caseRecord, facts) ?? null])),
+    fields: Object.fromEntries(Object.entries(api ? API_FIELDS : FIELDS).map(([name, value]) => [name, value(caseRecord, facts) ?? null])),
   };
 }
 
@@ -114,11 +146,20 @@ function statusSent(events, currentStatus) {
   return last?.blockName === BLOCK_NAME;
 }
 
-// Email cases changed in the window that came from a Freshdesk ticket, with that ticket's id and the facts the
-// fields need beyond the case row.
-async function casesWithTickets() {
+// What each source's ticket query needs. Email: the ticket the customer's claim email opened (inbound, one).
+// API: a ticket ULINK opened to ask the member (outbound: the held draft or the first email). With more than one (the
+// default address first, the member's own later), the newest is the member's conversation.
+const SOURCES = {
+  EMAIL: { direction: 'inbound', statuses: TICKET_STATUS, completed: 'MEMBER_VERIFIED' },
+  API: { direction: 'outbound', statuses: API_TICKET_STATUS, completed: 'API_DOCUMENTS_VERIFIED' },
+};
+
+// The source's cases changed in the window that have a Freshdesk ticket, with its id and the facts the fields need
+// beyond the case row.
+async function casesWithTickets(source) {
+  const { direction, statuses, completed } = SOURCES[source];
   const cases = await Case.findAll({
-    where: { source: 'EMAIL', updatedAt: { [Op.gte]: new Date(Date.now() - LOOKBACK_MS) } },
+    where: { source, updatedAt: { [Op.gte]: new Date(Date.now() - LOOKBACK_MS) } },
     include: [
       {
         model: EmailThread,
@@ -128,7 +169,7 @@ async function casesWithTickets() {
           model: EmailMessage,
           required: true,
           attributes: ['messageId', 'receivedAt', 'createdAt'],
-          where: { direction: 'inbound', messageId: { [Op.like]: 'fd-ticket:%' } },
+          where: { direction, messageId: { [Op.like]: 'fd-ticket:%' } },
         }],
       },
       {
@@ -138,23 +179,39 @@ async function casesWithTickets() {
         // Real status changes and this step's own records only: a member review recheck writes a same-status event
         // every run, and loading those would grow without end (statusSent ignores them too).
         where: {
-          newStatus: ['MEMBER_VERIFIED', ...Object.keys(TICKET_STATUS)],
+          newStatus: [completed, ...Object.keys(statuses)],
           [Op.or]: [{ blockName: BLOCK_NAME }, { prevStatus: null }, { prevStatus: { [Op.ne]: col('CaseEvents.new_status') } }],
         },
       },
     ],
   });
+  const steps = source === 'API' && cases.length
+    ? await ApiCaseStep.findAll({ where: { caseId: cases.map((c) => c.id) } })
+    : [];
   return cases.map((caseRecord) => {
-    const ticketMessage = caseRecord.EmailThreads[0].EmailMessages[0];
+    const tickets = caseRecord.EmailThreads.flatMap((thread) => thread.EmailMessages).sort((a, b) => a.createdAt - b.createdAt);
+    const ticketMessage = source === 'API' ? tickets[tickets.length - 1] : tickets[0];
     const events = [...caseRecord.CaseEvents].sort((a, b) => a.createdAt - b.createdAt);
-    const verified = events.find((event) => event.newStatus === 'MEMBER_VERIFIED' && event.blockName !== BLOCK_NAME);
+    const done = events.find((event) => event.newStatus === completed && event.blockName !== BLOCK_NAME);
+    const facts = {
+      receivedAt: ticketMessage.receivedAt || ticketMessage.createdAt,
+      completedAt: done?.createdAt || null,
+      statusSent: statusSent(events, caseRecord.currentStatus),
+    };
+    if (source !== 'API') return { caseRecord, ticketId: ticketMessage.messageId.slice('fd-ticket:'.length), facts };
+    const own = steps.filter((step) => step.caseId === caseRecord.id && step.status === 'DONE');
+    // crtDate is IAS's own (Myanmar) time with no zone: its date part is the date.
+    const crtDate = own.find((step) => step.job === 'api-claim-intake')?.output?.crtDate;
+    // Each download lists every console submission of the case, with its image count (expected): the latest is the total.
+    const download = own.filter((step) => step.job === 'api-material-download' && Array.isArray(step.output?.documents))
+      .sort((a, b) => a.createdAt - b.createdAt).pop();
     return {
-      caseRecord,
+      caseRecord: { ...caseRecord.get({ plain: true }), ...apiCaseView(own) },
       ticketId: ticketMessage.messageId.slice('fd-ticket:'.length),
       facts: {
-        receivedAt: ticketMessage.receivedAt || ticketMessage.createdAt,
-        completedAt: verified?.createdAt || null,
-        statusSent: statusSent(events, caseRecord.currentStatus),
+        ...facts,
+        submittedDate: typeof crtDate === 'string' ? crtDate.slice(0, 10) : null,
+        pageCount: download ? download.output.documents.reduce((sum, doc) => sum + (doc.expected || 0), 0) : null,
       },
     };
   });
@@ -171,11 +228,12 @@ async function recordStatusSent(caseRecord, ticketId, status) {
   });
 }
 
-async function run() {
+// source: the pipeline's cases (EMAIL or API).
+async function run({ source = 'EMAIL' } = {}) {
   const notConfigured = notConfiguredReason();
   if (notConfigured) throw new Error(`freshdesk-ticket-update: ${notConfigured}`);
   const summary = { updated: 0, unchanged: 0, errors: [] };
-  for (const { caseRecord, ticketId, facts } of await casesWithTickets()) {
+  for (const { caseRecord, ticketId, facts } of await casesWithTickets(source)) {
     try {
       const update = ticketUpdateFor(caseRecord, facts);
       summary[await updateTicket(ticketId, update)] += 1;

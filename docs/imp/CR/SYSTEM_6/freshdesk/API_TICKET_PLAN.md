@@ -27,7 +27,7 @@ We build one phase at a time. Each phase waits for owner approval, and gets a co
 | AYASOMPO Case Number | TPA case number (`Case.tpaCaseNumber`) |
 | Claim Submitted Date | IAS claim creation date (`crtDate`, api-claim-intake output) |
 | Complete Claim Date | First time the document check passed |
-| No of Documents | Pages downloaded from the console |
+| No of Documents | Pages (images) in the console submissions of the latest download |
 | Claims Uploaded Date, Case Uploaded By | Empty (ULINK uploads nothing for an API claim) |
 | Case Done By | STPAI after the IAS revision |
 
@@ -60,3 +60,6 @@ All other fields use the email rules, with the values read through `apiCaseView`
 |---|---|---|
 | 2026-12-16 | 0 | Plan written with the owner decisions. Next: owner approval of Phase 1. |
 | 2026-12-16 | 1 | Code done: setting `apiMemberOwnEmail` (off by default, `modules/settings/settings.js`), a switch under System settings, `recipientFor` in `modules/api-email-sender/service.js`. It covers every member email, including the settlement report. A case keeps a member address once used. The default address does not stay. No address: the default address and a case event `API_MEMBER_EMAIL_DEFAULT`, not a line in the team email. Tests 16, full suite 874 pass. Next: owner approval of Phase 2. |
+| 2026-12-16 | 2 | Code done: `modules/freshdesk-ticket-update/service.js` takes a source. API: cases with an outbound `fd-ticket:` message (the newest ticket), values through `apiCaseView`, the API status table and fields. Step `api-freshdesk-ticket-update` at the end of the API pipeline and after the API review lane sender, so a release updates the ticket at once. Code review changes: page count from the latest download's image counts; no type or fields before recognition or at `API_MANUAL_REVIEW`. Tests: full suite 878 pass. Next: Phase 3 live test (type `rs` first). |
+| 2026-12-16 | 3 | Test 8 pass: ticket 16 got 14 custom fields, status stayed JD1-Pending Doc (run `fd2bdc43`). Open: test 9 (member address switch), approval check, flowchart and release guide. |
+| 2026-12-16 | 3 | Test 9 skipped for now (owner): the sample form addresses are real customer mailboxes. API case flowchart notes updated (setting, ticket step); the diagram has no new box, so the SVG stays. Release guide: nothing to add (no migration, no `.env` value, the switch is off by default). Open: test 9, the approval check on ticket 16 after JD3 approves claim 2610080016. |

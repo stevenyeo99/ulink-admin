@@ -120,6 +120,13 @@ const API_STEPS = [
   ['api-claim-stp', apiClaimStpService],
   // Sends what the jobs above asked for (own sender — never the email pipeline's email-sender).
   ['api-email-sender', apiEmailSenderService],
+  // Freshdesk only: an API case with a ticket shows its progress there too (API_TICKET_PLAN.md Phase 2). At the end,
+  // after the sender, so a ticket opened in this run is updated in it. Its own lock name: the email pipeline's run of
+  // the step works on email cases only.
+  ['api-freshdesk-ticket-update', {
+    run: () => freshdeskTicketUpdateService.run({ source: 'API' }),
+    notConfiguredReason: freshdeskTicketUpdateService.notConfiguredReason,
+  }],
 ];
 
 const PIPELINES = { EMAIL: STEPS, API: API_STEPS };

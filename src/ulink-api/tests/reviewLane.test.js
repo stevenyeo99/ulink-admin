@@ -115,5 +115,5 @@ describe('the Reviewed page (SYSTEM_5 review lane 4.6)', () => {
 it('email lane: after the emails, the Freshdesk ticket follows at once (a released request: JD1-Pending Doc)', () => {
   const { LANES } = require('../modules/review-lane/lane');
   expect(LANES.EMAIL.after.name).toBe('freshdesk-ticket-update');
-  expect(LANES.API.after).toBeUndefined(); // API cases have no ticket fields
+  expect(LANES.API.after.name).toBe('api-freshdesk-ticket-update'); // an API case with a ticket too (API_TICKET_PLAN.md)
 });

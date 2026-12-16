@@ -1,6 +1,6 @@
 // modules/freshdesk-ticket-update + channels/freshdeskChannel.js updateTicket: the ticket follows the email case.
 jest.mock('../config', () => ({ channel: { driver: 'freshdesk' }, freshdesk: { domain: 'x.freshdesk.com', apiKey: 'k' } }));
-jest.mock('../db/models', () => ({ EmailMessage: {}, Case: {}, EmailThread: {} }));
+jest.mock('../db/models', () => ({ EmailMessage: {}, Case: {}, EmailThread: {}, ApiCaseStep: {} }));
 const { ticketUpdateFor, statusSent } = require('../modules/freshdesk-ticket-update/service');
 const { updateTicket } = require('../channels/freshdeskChannel');
 
@@ -120,6 +120,51 @@ it('sets JD3-Approved once JD3 approved a non-STP claim in IAS', () => {
 it('writes None for a benefit type that is not dental or vision', () => {
   expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { documentCheckResult: benefit('VS') })).fields.cf_dental_or_vision).toBe('Vision Claim');
   expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { documentCheckResult: benefit('OP') })).fields.cf_dental_or_vision).toBe('None');
+});
+
+describe('an API case with a ticket (API_TICKET_PLAN.md Phase 2)', () => {
+  const apiAt = (currentStatus, more = {}) => ({ source: 'API', currentStatus, recognizedType: 'ayas_member_claim', tpaCaseNumber: 'AYA-CL-26043392', claimNo: '2610080016', extractedFields, ...more });
+  const apiFacts = { completedAt: new Date('2026-12-03T02:00:00Z'), submittedDate: '2026-10-08', pageCount: 9 };
+
+  it('maps the API statuses the owner chose and leaves the others alone', () => {
+    expect(ticketUpdateFor(apiAt('API_INCOMPLETE')).status).toBe('JD1-Pending Doc');
+    expect(ticketUpdateFor(apiAt('API_CLAIM_SUSPENDED')).status).toBe('JD1-Pending Doc');
+    expect(ticketUpdateFor(apiAt('API_CLAIM_REVISED')).status).toBe('JD2-Pending Approval');
+    expect(ticketUpdateFor(apiAt('API_CSR_SENT')).status).toBe('JD3-Approved');
+    expect(ticketUpdateFor(apiAt('API_CLAIM_APPROVED')).status).toBe('JD3-Approved');
+    for (const other of ['API_DOCUMENTS_REVIEW', 'API_MEMBER_REVIEW_REQUIRED', 'API_AWAITING_CSR', 'API_CLAIM_REVISION_FAILED', 'INCOMPLETE']) {
+      expect(ticketUpdateFor(apiAt(other)).status).toBeNull();
+    }
+    expect(ticketUpdateFor(apiAt('API_INCOMPLETE'), { statusSent: true }).status).toBeNull();
+  });
+
+  it('gives no type or fields before the claim is read', () => {
+    const none = { status: null, type: null, fields: {} };
+    expect(ticketUpdateFor(apiAt('API_NO_DOCUMENTS', { recognizedType: undefined }), apiFacts)).toEqual(none);
+    expect(ticketUpdateFor(apiAt('API_REQUEST_REVIEW', { recognizedType: undefined }), apiFacts)).toEqual(none);
+    expect(ticketUpdateFor(apiAt('API_MANUAL_REVIEW'), apiFacts)).toEqual(none);
+    expect(ticketUpdateFor(apiAt('API_REQUEST_REVIEW'), apiFacts).type).toBe('Claim Submission'); // a request after the reading
+  });
+
+  it('fills the fields with the API values where the email meaning does not carry over', () => {
+    const { fields } = ticketUpdateFor(apiAt('API_INCOMPLETE'), apiFacts);
+    expect(fields).toMatchObject({
+      cf_ayasompo_case_number: 'AYA-CL-26043392',
+      cf_claim_submitted_date: '2026-10-08',
+      cf_complete_claim_date: '2026-12-03',
+      cf_no_of_documents: 9,
+      cf_claims_uploaded_date: null,
+      cf_case_uploaded_by: null,
+      cf_claim_number: '2610080016',
+      cf_case_done_by: null,
+      cf_case_approved_by: null,
+      cf_claimant_name: 'Mg Mg',
+      cf_bank_account_number: '123',
+    });
+    expect(ticketUpdateFor(apiAt('API_CLAIM_REVISED'), apiFacts).fields.cf_case_done_by).toBe('STPAI');
+    const approved = ticketUpdateFor(apiAt('API_CLAIM_APPROVED', { payAmt: '145000' }), apiFacts).fields;
+    expect(approved).toMatchObject({ cf_case_done_by: 'STPAI', cf_case_approved_by: 'STPAI', cf_approved_claim_amount: 145000 });
+  });
 });
 
 describe('updateTicket', () => {

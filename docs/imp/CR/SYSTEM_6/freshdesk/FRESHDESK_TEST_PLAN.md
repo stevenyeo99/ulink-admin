@@ -23,6 +23,8 @@ AYA SOMPO - Reimbursement Claim Submission [IRRAWADDY GREEN TOWERS LIMITED] [AYA
 | 5 | A status that Ops set by hand | The pipeline does not overwrite it | Pass | 2026-12-16 | Ticket 14 (case at `CLAIM_CREATED`) set to Pending by hand. Pipeline run `971408ca`: the ticket update step changed 0 tickets, ticket 14 stays Pending, no new status send. |
 | 6 | API missing documents | New draft ticket at JD1-Pending Doc, release replies on the same ticket | Pass | 2026-12-16 | AYA-CL-26043392 (claim 2610080016): the held request created ticket 16 at JD1-Pending Doc with the draft as a private note. The release replied to the member on ticket 16. No second ticket. |
 | 7 | Email non-STP claim approved by JD3 | JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Pass | 2026-12-15 | Ticket 11, claim 2612150001: JD2-Pending Approval, then JD3-Approved after the JD3 approval in IAS. Approved Claim Amount 0 (IAS PAY_AMT 0, REJ_AMT 145,000), Case Approved By STPAI. Fixed on the way: attachment download timeout, approval event outside the transaction. |
+| 8 | API ticket fields (API_TICKET_PLAN.md Phase 2) | Custom fields on an API ticket, status per the API table, no update without a ticket | Pass | 2026-12-16 | Ticket 16 (case at `API_CLAIM_SUSPENDED`): API pipeline run `fd2bdc43` filled 14 custom fields, the status stayed JD1-Pending Doc. |
+| 9 | API member email setting (API_TICKET_PLAN.md Phase 1) | With the switch on, a new held request opens its ticket for the member's own address | Not run | 2026-12-16 | Skipped for now (owner): the sample form addresses are real customer mailboxes. Needs a sample whose form address is a test mailbox. |
 
 Not in this round: the "All policies except these" mode, the claims group filter, the rejection amounts, the API claim with no images, the API approval job, and separate API and email policy lists.
 
@@ -141,3 +143,14 @@ Result (2026-12-16): pass.
 - 13:47 UTC: the owner chose Ask the customer in the Review workspace and corrected the voucher date. The case went to `API_INCOMPLETE`, and IAS claim 2610080016 was revised with suspense (`API_CLAIM_SUSPENDED`). Ticket 16 got a public reply with the same text. The ticket stayed at JD1-Pending Doc. No second ticket.
 - Not checked: the member address. `API_CASE_CUSTOMER_EMAIL` was the same as `INTERNAL_REVIEW_EMAIL` on dev, by the owner's choice.
 - Ticket 16 has no custom fields. API ticket fields are the next piece of work.
+
+## Test 8: API ticket fields
+
+Result (2026-12-16): pass.
+
+- Before: ticket 16 at JD1-Pending Doc, type Claim Submission, no custom fields. The case (`146a7b49`, claim 2610080016) is at `API_CLAIM_SUSPENDED`.
+- Run: API pipeline run `fd2bdc43`, 14:37 UTC. The step `api-freshdesk-ticket-update` reported `updated: 1`.
+- After: ticket 16 has 14 fields. Company Name AYAS and Policy Holder Name from the form (IAS holder type individual), policy, AYASOMPO case number AYA-CL-26043392, AYASOMPO claim number, claim number 2610080016, claimant, bank name, account holder and number, claim amount 200000, No of Documents 9 (the console images), Claim Submitted Date 2026-12-16 (the IAS crtDate of the resubmitted claim), Dental or Vision: Vision Claim.
+- Empty as expected: Complete Claim Date (the document check never passed), the upload fields, Case Done By and the approval fields.
+- The status stayed JD1-Pending Doc. The step recorded "Freshdesk ticket 16 status set to JD1-Pending Doc" for `API_CLAIM_SUSPENDED`, so a status that Ops set later stays.
+- The policy number comes from the form (AYA/YGN/AYH/24000001). This IAS claim list row has no `policyRefNo` to compare it with.

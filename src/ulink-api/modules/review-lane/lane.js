@@ -27,6 +27,12 @@ const LANES = {
     jobs: ['api-claim-recognition', 'api-member-verification', 'api-document-checking', 'api-console-upload', 'api-claim-preparation', 'api-claim-revision'],
     steps: () => require('../pipeline/service').API_STEPS,
     sender: { name: 'api-email-sender', run: (caseIds) => require('../api-email-sender/service').run({ caseIds }) },
+    // A case with a Freshdesk ticket: the ticket follows at once (API_TICKET_PLAN.md Phase 2).
+    after: {
+      name: 'api-freshdesk-ticket-update',
+      skip: () => Boolean(require('../freshdesk-ticket-update/service').notConfiguredReason()),
+      run: () => require('../freshdesk-ticket-update/service').run({ source: 'API' }),
+    },
   },
   EMAIL: {
     lock: 'review-pipeline',
