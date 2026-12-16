@@ -25,6 +25,8 @@ AYA SOMPO - Reimbursement Claim Submission [IRRAWADDY GREEN TOWERS LIMITED] [AYA
 | 7 | Email non-STP claim approved by JD3 | JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Pass | 2026-12-15 | Ticket 11, claim 2612150001: JD2-Pending Approval, then JD3-Approved after the JD3 approval in IAS. Approved Claim Amount 0 (IAS PAY_AMT 0, REJ_AMT 145,000), Case Approved By STPAI. Fixed on the way: attachment download timeout, approval event outside the transaction. |
 | 8 | API ticket fields (API_TICKET_PLAN.md Phase 2) | Custom fields on an API ticket, status per the API table, no update without a ticket | Pass | 2026-12-16 | Ticket 16 (case at `API_CLAIM_SUSPENDED`): API pipeline run `fd2bdc43` filled 14 custom fields, the status stayed JD1-Pending Doc. |
 | 9 | API member email setting (API_TICKET_PLAN.md Phase 1) | With the switch on, a new held request opens its ticket for the member's own address | Not run | 2026-12-16 | Skipped for now (owner): the sample form addresses are real customer mailboxes. Needs a sample whose form address is a test mailbox. |
+| 10 | API member reply on the ticket | Reply sets Open, joins the API case, file to the IAS console, revision, JD2-Pending Approval | Pass | 2026-12-16 | Reply on ticket 16 with a test eye record: Open, joined case `146a7b49`, no new case, upload VSQCG12643, claim 2610080016 revised at 15:11, ticket 16 JD2-Pending Approval with Case Done By STPAI. |
+| 11 | API claim approved by JD3 | JD3-Approved, Approved Claim Amount, Case Approved By STPAI on the API ticket | Pass | 2026-12-16 | Claim 2610080016: the approval job moved the case to `API_CLAIM_APPROVED` (paid 200,000, rejected 0) at 15:17. The next API run set ticket 16 to JD3-Approved with Approved Claim Amount 200000 and Case Approved By STPAI. |
 
 Not in this round: the "All policies except these" mode, the claims group filter, the rejection amounts, the API claim with no images, the API approval job, and separate API and email policy lists.
 
@@ -154,3 +156,29 @@ Result (2026-12-16): pass.
 - Empty as expected: Complete Claim Date (the document check never passed), the upload fields, Case Done By and the approval fields.
 - The status stayed JD1-Pending Doc. The step recorded "Freshdesk ticket 16 status set to JD1-Pending Doc" for `API_CLAIM_SUSPENDED`, so a status that Ops set later stays.
 - The policy number comes from the form (AYA/YGN/AYH/24000001). This IAS claim list row has no `policyRefNo` to compare it with.
+
+## Test 10: API member reply on the ticket
+
+Result (2026-12-16): pass.
+
+- 14:45 UTC: the owner replied on ticket 16 from the test mailbox with a test eye examination record (PNG, marked "TEST DOCUMENT - ULINK DEV ONLY"). Freshdesk set ticket 16 from JD1-Pending Doc to Open.
+- 14:46: email pipeline run `f5869086` stored the reply on API case `146a7b49` through the ticket id. No new case was created.
+- 14:47: API run `598c1df6`. `api-reply-intake` took the image as a case-page upload, the AI read the claim again (10 pages), and the member check held `BANK_DETAILS_MISMATCH` again.
+- 14:51 to 15:00: the owner marked the bank item OK, then two findings that the test image caused (invoice date, clinic name), then corrected Voucher 1 date to 2026-10-08. The new draft for the clinic and date findings went on ticket 16 as a private note, not a new ticket. Documents complete at 15:00.
+- 15:00 to 15:07: the upload went to the IAS console and got barcode VSQCG12643. The first claim preparation failed with "IAS member limit balance request failed with status 502" (IAS staging). The next run retried.
+- 15:11: API run `bcd5cf13` prepared and revised claim 2610080016 (not STP, documents complete). The API ticket step set ticket 16 to JD2-Pending Approval and added Case Done By STPAI. Complete Claim Date 2026-12-16 came at the 15:00 document pass.
+
+Open points from this test:
+
+- A member reply with a new file makes the AI read the whole claim again. A person's earlier corrections and Mark OK decisions on the same values are lost (here the bank OK and the voucher date), so the reviewer does them again.
+- Email intake logs "New attachment(s) arrived on a case already at 'API_CLAIM_SUSPENDED' — not an awaiting-customer status, so not auto-reprocessed" for an API case, but `api-reply-intake` does take the file. The log line is wrong for API cases.
+- No of Documents stays 9: a case-page upload is not a console download, by the field rule.
+
+## Test 11: API claim approved by JD3
+
+Result (2026-12-16): pass.
+
+- JD3 approved claim 2610080016 in IAS staging.
+- 15:17 UTC: the approval job (`/api/jobs/ias-claim-approval/run`) found the settlement row (`CSR_CC_01_2610080016.pdf`), saved paid 200,000 and rejected 0, and moved the case to `API_CLAIM_APPROVED`.
+- 15:17: the next API pipeline run set ticket 16 from JD2-Pending Approval to JD3-Approved, and added Approved Claim Amount 200000 and Case Approved By STPAI. Case Done By STPAI stayed.
+- The approval job itself does not call Freshdesk. The ticket follows at the next API pipeline run (every 30 minutes on UAT).
