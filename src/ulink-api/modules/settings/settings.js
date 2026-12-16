@@ -58,7 +58,10 @@ const DEFAULTS = {
   // start on policy A and email on policy B). The policy is the second [ ] value of the AYAS claim subject. While a
   // list is saved, a ticket whose subject has no such value is skipped in both modes (owner).
   emailPolicyMode: 'include',
-  emailPolicyRefNos: [],
+  emailPolicyRefNos: [],  // API cases: every member email (the documents request, which on Freshdesk opens the ticket, and the settlement
+  // report) goes to the member's own address: the claim form, else IAS member info, else API_CASE_CUSTOMER_EMAIL. Off: always API_CASE_CUSTOMER_EMAIL.
+  // Off by default (owner, 2026-12-16, API_TICKET_PLAN.md Phase 1).
+  apiMemberOwnEmail: false,
 };
 
 // Settings that take one of a fixed set of values.

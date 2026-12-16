@@ -20,8 +20,8 @@ AYA SOMPO - Reimbursement Claim Submission [IRRAWADDY GREEN TOWERS LIMITED] [AYA
 | 2 | Email missing documents | Draft as private note, release as reply, JD1-Pending Doc, form fields, Open on customer reply | Pass | 2026-12-15 | Retest after a reset: the draft dropped the item marked OK, the customer was asked only for the medical report, ticket 10 at JD1-Pending Doc. A customer reply set it to Open. |
 | 3 | Email STP claim | All custom fields, JD2-Pending Approval, Claim Number, JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Blocked | 2026-12-15 | Skipped for now: waits for a new claim sample from AYA. Not STP in four tries. Ticket 11: OP limit 1,000 MMK and an open review point (moved to test 7). Ticket 13: SAME_DATE_CLAIM (moved to test 4). Ticket 14 (sample 5, claim 2612150002): diagnosis R69 (visit text gives no illness), balance not checked, diagnosis unsure. Ticket 15 (Kaung Nyan Linn, claim 2612150003): documents passed after 5 corrections, then diagnosis R69 (AI pick J31 at 0.4; the candidate list had no acute cold code). Needs a sample on policy 25000570 (the only sample policy where IAS staging gives the policy number for the balance check) with one clear diagnosis. |
 | 4 | Email member check fails | JD2-Voided, team notice as private note | Pass | 2026-12-15 | Ticket 13 (sample 2, Hsu Myat Pyae): SAME_DATE_CLAIM, IAS already has claim 2611030001. Ticket at JD2-Voided, the team notice is a private note, the customer got only the acknowledgement. |
-| 5 | A status that Ops set by hand | The pipeline does not overwrite it | Not run | | |
-| 6 | API missing documents | New draft ticket at JD1-Pending Doc, release replies on the same ticket | Not run | | |
+| 5 | A status that Ops set by hand | The pipeline does not overwrite it | Pass | 2026-12-16 | Ticket 14 (case at `CLAIM_CREATED`) set to Pending by hand. Pipeline run `971408ca`: the ticket update step changed 0 tickets, ticket 14 stays Pending, no new status send. |
+| 6 | API missing documents | New draft ticket at JD1-Pending Doc, release replies on the same ticket | Pass | 2026-12-16 | AYA-CL-26043392 (claim 2610080016): the held request created ticket 16 at JD1-Pending Doc with the draft as a private note. The release replied to the member on ticket 16. No second ticket. |
 | 7 | Email non-STP claim approved by JD3 | JD3-Approved, Approved Claim Amount, Case Approved By STPAI | Pass | 2026-12-15 | Ticket 11, claim 2612150001: JD2-Pending Approval, then JD3-Approved after the JD3 approval in IAS. Approved Claim Amount 0 (IAS PAY_AMT 0, REJ_AMT 145,000), Case Approved By STPAI. Fixed on the way: attachment download timeout, approval event outside the transaction. |
 
 Not in this round: the "All policies except these" mode, the claims group filter, the rejection amounts, the API claim with no images, the API approval job, and separate API and email policy lists.
@@ -120,3 +120,24 @@ Customer reply (13:17 UTC): pass.
 - The member replied on ticket 10 without files ("I will send the medical report tomorrow").
 - The trial's active rule "Automatically reopen tickets when the customer responds" set ticket 10 from JD1-Pending Doc to Open. The rule reopens any ticket that is not Resolved, Closed or Assigned to AI Agent.
 - The next pipeline run stored the reply and held a reminder at `DOCUMENTS_REVIEW` (`REMINDER_HELD`), with the team note. The case is back in the Review queue as *Request to send*. Ticket 10 stays Open, because the held status sets no ticket status.
+
+## Test 5: A status that Ops set by hand
+
+Result (2026-12-16): pass.
+
+- Before: the owner set ticket 14 to Pending (status 3) in Freshdesk at 03:20 UTC. The case (`b73b2ae5`, claim 2612150002) is at `CLAIM_CREATED`. Its one `freshdesk-ticket-update` event (2026-12-15 15:37 UTC) says "Freshdesk ticket 14 status set to JD2-Pending Approval".
+- Run: email pipeline run `971408ca`, 12:52 to 12:53 UTC. The step `freshdesk-ticket-update` reported `updated: 0, unchanged: 6`.
+- After: ticket 14 is still Pending, and its `updated_at` is still 03:20:45 UTC. The case has no new `freshdesk-ticket-update` event.
+- The approval job did not run. A move to `CLAIM_APPROVED` is a new case status and sets JD3-Approved by design.
+- The run logged the known `pdftoppm failed` error for ticket 12 (case `6b0cbc7b`). It did not affect this test.
+
+## Test 6: API missing documents
+
+Result (2026-12-16): pass.
+
+- First try: AYA-CL-26043772 (claim 2610110032). The first run stopped at `MEMBER_NOT_FOUND`, because the IAS member lookup answered `success: false` with the error "null". A direct lookup a minute later found the member, so it was a short IAS staging failure. The next run passed every document checklist item and revised the claim. No request was held, so no ticket was created.
+- Second try: AYA-CL-26043392 (eye claim, claim 2610080016, case `146a7b49`). The member check held the case with `BANK_DETAILS_MISMATCH` (IAS staging has no bank details for this member). The owner marked the bank item OK.
+- 13:43 UTC: the document check held "Need to fill treatment date in the eye test record" at `API_DOCUMENTS_REVIEW`. The pipeline created ticket 16: status JD1-Pending Doc, type Claim Submission, source outbound email, the draft as a private note. The customer got nothing. The two team emails created no ticket.
+- 13:47 UTC: the owner chose Ask the customer in the Review workspace and corrected the voucher date. The case went to `API_INCOMPLETE`, and IAS claim 2610080016 was revised with suspense (`API_CLAIM_SUSPENDED`). Ticket 16 got a public reply with the same text. The ticket stayed at JD1-Pending Doc. No second ticket.
+- Not checked: the member address. `API_CASE_CUSTOMER_EMAIL` was the same as `INTERNAL_REVIEW_EMAIL` on dev, by the owner's choice.
+- Ticket 16 has no custom fields. API ticket fields are the next piece of work.

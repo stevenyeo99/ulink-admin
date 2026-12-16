@@ -76,6 +76,11 @@ const CASE_SWITCHES: { key: SwitchKey; title: string; text: string }[] = [
     title: 'Read new emails (mailbox or Freshdesk)',
     text: "Off: incoming email is not read — Email Intake and Email Reply Intake are skipped in the pipelines; new email claims and customer replies stay in the mailbox or in Freshdesk. Sending email is not affected. (With no mailbox set up on the server, nothing is read either way.)",
   },
+  {
+    key: 'apiMemberOwnEmail',
+    title: "Send API member emails to the member's own address",
+    text: "On: every email to the member (the documents request and the settlement report) goes to the email address on the claim form, or the one in IAS if the form has none. If neither exists, it goes to the default address. Off: every member email goes to the default address. Once a member address is used, the case keeps it.",
+  },
 ];
 
 const card = 'mb-6 rounded-xl2 border border-slate-900/10 bg-white/80 p-5 shadow-glass backdrop-blur-xl';

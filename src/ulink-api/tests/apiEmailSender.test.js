@@ -8,6 +8,7 @@ jest.mock('../config', () => ({
   emailSender: { internalReviewEmail: 'ops@test' },
   smtp: { fromAddr: 'claims@test' },
 }));
+jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn(async () => ({ apiMemberOwnEmail: false })) }));
 jest.mock('../channels', () => {
   let n = 0;
   const sendReply = jest.fn(async () => ({ messageId: `<m${(n += 1)}@test>` }));
@@ -19,7 +20,8 @@ jest.mock('../channels', () => {
 jest.mock('../channels/imapSmtpChannel', () => ({ sendReply: (s, r) => require('../channels').sendReply(s, r, 'smtp') }));
 jest.mock('../db/models', () => {
   const { Sequelize } = jest.requireActual('sequelize');
-  const state = { requests: [], steps: [], threads: [], messages: [], events: [] };
+  // caseSteps: the case's job outputs that apiCaseView reads (the member's own address).
+  const state = { requests: [], steps: [], threads: [], messages: [], events: [], caseSteps: [] };
   const withUpdate = (row) => Object.assign(row, { update: jest.fn(async (f) => Object.assign(row, f)) });
   return {
     state,
@@ -37,7 +39,8 @@ jest.mock('../db/models', () => {
     },
     EmailMessage: {
       // Honors the conversation filter: internal = { direction, toAddr }; customer = Op.or of inbound / outbound-to-customer.
-      findOne: jest.fn(async ({ where }) => {
+      findOne: jest.fn(async (query) => {
+        const { where } = query;
         const { Op } = Sequelize;
         const or = where[Op.or];
         // subject: { like | notLike: '(ULINK AI) %' }, the team side's prefix.
@@ -45,14 +48,15 @@ jest.mock('../db/models', () => {
         const subjectOk = (m, s) => !s || (s[Op.like] ? team(m) : !team(m));
         const matches = (m) => m.threadId === where.threadId && (or
           ? or.some((c) => m.direction === c.direction && (!c.toAddr || m.toAddr === c.toAddr) && subjectOk(m, c.subject))
-          : m.direction === where.direction && m.toAddr === where.toAddr && subjectOk(m, where.subject));
-        return [...state.messages].reverse().find(matches) ?? null;
+          : m.direction === where.direction && (!('toAddr' in where) || m.toAddr === where.toAddr) && subjectOk(m, where.subject));
+        const oldestFirst = query.order?.[0]?.[1] === 'ASC';
+        return (oldestFirst ? state.messages : [...state.messages].reverse()).find(matches) ?? null;
       }),
       create: jest.fn(async (row) => state.messages.push(row)),
     },
     ApiCaseStep: {
       // Two queries: the pending requests (job is a list of source jobs), and this job's own rows.
-      findAll: jest.fn(async ({ where }) => (Array.isArray(where.job)
+      findAll: jest.fn(async ({ where }) => (!where.job ? state.caseSteps.filter((s) => s.caseId === where.caseId) : Array.isArray(where.job)
         ? state.requests.filter((r) => !state.steps.some((s) => s.status === 'DONE' && s.input.sourceStepId === r.id))
         : [...state.steps].reverse().filter((s) => s.caseId === where.caseId && s.job === where.job && s.status === where.status))),
       findOne: jest.fn(async ({ where }) => state.steps.find((s) => s.caseId === where.caseId && s.status === where.status) ?? null),
@@ -218,5 +222,56 @@ describe('a request held for a person', () => {
     expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
     expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['ops@test']);
     expect(state.events.find((e) => e.newStatus === 'API_DRAFT_NOT_SAVED').message).toMatch(/JD1-Pending Doc/);
+  });
+});
+
+describe("the member's own address (setting apiMemberOwnEmail)", () => {
+  const { getSettings } = require('../modules/settings/settings');
+  const recognized = (claimant) => ({ caseId: 'case-1', job: 'api-claim-recognition', status: 'DONE', createdAt: '2026-12-16T01:00:00Z', output: { extractedFields: { claimant } } });
+  const verified = (EMAIL) => ({ caseId: 'case-1', job: 'api-member-verification', status: 'DONE', createdAt: '2026-12-16T01:01:00Z', output: { iasMemberInfoResponse: { payload: { member: { EMAIL } } } } });
+  const sentTo = () => sendReply.mock.calls.map(([, reply]) => reply.to);
+
+  beforeEach(() => getSettings.mockResolvedValue({ apiMemberOwnEmail: true }));
+  afterAll(() => getSettings.mockResolvedValue({ apiMemberOwnEmail: false }));
+
+  it('uses the claim form address first', async () => {
+    state.caseSteps.push(recognized({ email_address: ' zin@ri.org ' }), verified('zin.ias@ri.org'));
+    state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+    await run();
+    expect(sentTo()).toEqual(['zin@ri.org']);
+  });
+
+  it('uses IAS when the form address is missing or not an email address', async () => {
+    state.caseSteps.push(recognized({ email_address: 'zin at ri dot org' }), verified('zin.ias@ri.org'));
+    state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+    await run();
+    expect(sentTo()).toEqual(['zin.ias@ri.org']);
+  });
+
+  it('with no address at all, sends to the default address and logs it on the case', async () => {
+    state.caseSteps.push(recognized({}), verified(null));
+    state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+    await run();
+    expect(sentTo()).toEqual(['customer@test']);
+    expect(state.events.map((e) => e.newStatus)).toContain('API_MEMBER_EMAIL_DEFAULT');
+  });
+
+  it('a case keeps a member address once used, so a later correction never moves it to a second ticket', async () => {
+    state.caseSteps.push(recognized({ email_address: 'zin@ri.org' }));
+    state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+    await run();
+    state.caseSteps.push({ ...recognized({ email_address: 'zin.new@ri.org' }), createdAt: '2026-12-16T02:00:00Z' });
+    state.requests.push({ ...request('step-2', { ...missingDocs(['No Medical Report(s)']), dedupeKey: 'reply:msg-1' }), job: 'case-review' });
+    await run();
+    expect(sentTo()).toEqual(['zin@ri.org', 'zin@ri.org']);
+  });
+
+  it('an email to the default address before the form was read does not keep the case off the member address', async () => {
+    state.requests.push({ ...request('step-1', { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: { issues: [] }, dedupeKey: 'no-documents' }), job: 'api-material-download' });
+    await run();
+    state.caseSteps.push(recognized({ email_address: 'zin@ri.org' }));
+    state.requests.push(request('step-2', missingDocs(['No Medical Report(s)'])));
+    await run();
+    expect(sentTo()).toEqual(['customer@test', 'zin@ri.org']);
   });
 });

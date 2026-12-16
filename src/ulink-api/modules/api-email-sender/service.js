@@ -3,6 +3,8 @@ const config = require('../../config');
 const { getChannelAdapter } = require('../../channels');
 const imapSmtpChannel = require('../../channels/imapSmtpChannel');
 const { render, INTERNAL_SUBJECT_PREFIX } = require('../email-sender/templates');
+const { getSettings } = require('../settings/settings');
+const { apiCaseView } = require('../api-pipeline/caseView');
 
 // api-email-sender: sends the emails API case jobs ask for (docs/imp/day1/api-case-workflow.md 7.1).
 //
@@ -39,12 +41,36 @@ function subjectFor(email, rendered, caseRecord) {
   return `AYA Sompo claim ${caseRecord.claimNo} — ${CUSTOMER_SUBJECTS[email.taskType] || 'Your claim'} ${ref}`;
 }
 
-function recipientFor(email) {
-  const to = email.audience === 'internal' ? config.emailSender.internalReviewEmail : config.apiEmail.customerEmail;
-  if (!to) {
-    throw new Error(`${email.audience === 'internal' ? 'INTERNAL_REVIEW_EMAIL' : 'API_CASE_CUSTOMER_EMAIL'} is not configured`);
+const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const usable = (address) => (typeof address === 'string' && LOOKS_LIKE_EMAIL.test(address.trim()) ? address.trim() : null);
+
+// The member's own address (setting apiMemberOwnEmail, owner 2026-12-16, API_TICKET_PLAN.md): the claim form first,
+// then IAS member info. Null when neither is usable. view: apiCaseView, so a person's correction of the form counts.
+function memberAddress(view) {
+  return usable(view.extractedFields?.claimant?.email_address) || usable(view.iasMemberInfoResponse?.payload?.member?.EMAIL);
+}
+
+async function recipientFor(email, caseRecord) {
+  if (email.audience === 'internal') {
+    if (!config.emailSender.internalReviewEmail) throw new Error('INTERNAL_REVIEW_EMAIL is not configured');
+    return config.emailSender.internalReviewEmail;
   }
-  return to;
+  // A member address the conversation already used stays: a Freshdesk ticket keeps its requester, so a later
+  // correction never moves a case to a second address (or a second ticket). The default address does not stay: an
+  // email sent before the form was read (no console images) must not keep the case off the member's own address.
+  const thread = await EmailThread.findOne({ where: { caseId: caseRecord.id }, order: [['createdAt', 'ASC']] });
+  const earlier = thread && await EmailMessage.findOne({
+    where: { threadId: thread.id, direction: 'outbound', subject: { [Sequelize.Op.notLike]: `${INTERNAL_SUBJECT_PREFIX}%` } },
+    order: [['createdAt', 'ASC']],
+  });
+  if (earlier?.toAddr && earlier.toAddr !== config.apiEmail.customerEmail) return earlier.toAddr;
+  if ((await getSettings()).apiMemberOwnEmail) {
+    const own = memberAddress(apiCaseView(await ApiCaseStep.findAll({ where: { caseId: caseRecord.id } })));
+    if (own) return own;
+    await CaseEvent.create({ caseId: caseRecord.id, blockName: JOB, newStatus: 'API_MEMBER_EMAIL_DEFAULT', message: 'No member email address on the claim form or in IAS: the email goes to the default address (API_CASE_CUSTOMER_EMAIL)' });
+  }
+  if (!config.apiEmail.customerEmail) throw new Error('API_CASE_CUSTOMER_EMAIL is not configured');
+  return config.apiEmail.customerEmail;
 }
 
 // DONE steps asking for an email that api-email-sender hasn't handled yet, oldest first.
@@ -110,7 +136,7 @@ async function saveDraft(request, caseRecord) {
   const done = await CaseEvent.findOne({ where: { caseId: caseRecord.id, blockName: JOB, newStatus: DRAFT_SAVED, rawRef: String(request.id) } });
   if (done) return;
   const draft = request.output.heldEmail;
-  const to = recipientFor(draft);
+  const to = await recipientFor(draft, caseRecord);
   const rendered = render(draft.taskType, draft.payload);
   const subject = subjectFor(draft, rendered, caseRecord);
   const { thread, last } = await conversationOf(caseRecord, draft.audience, to);
@@ -160,7 +186,7 @@ async function send(request) {
   }
 
   const rendered = render(email.taskType, email.payload);
-  const to = recipientFor(email);
+  const to = await recipientFor(email, caseRecord);
   const route = await ClaimRoute.findOne({ where: { routeKey: API_ROUTE_KEY }, attributes: ['ccEmail'] });
   const cc = route?.ccEmail || null;
   const subject = subjectFor(email, rendered, caseRecord);
@@ -221,4 +247,4 @@ async function run({ caseIds = null } = {}) {
   return summary;
 }
 
-module.exports = { run, subjectFor };
+module.exports = { run, subjectFor, memberAddress };

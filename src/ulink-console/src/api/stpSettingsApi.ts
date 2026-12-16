@@ -45,6 +45,8 @@ export interface Switches {
   apiCasesEnabled: boolean;
   // Read new emails (mailbox or Freshdesk, by CHANNEL_DRIVER); off: the inbox step is skipped (SYSTEM_4 E4-02).
   mailboxEnabled: boolean;
+  // API cases: member emails go to the member's own address (claim form, else IAS), else the default address. Off by default.
+  apiMemberOwnEmail: boolean;
   // API cases: all policies, only the listed ones (include), or all but the listed ones (exclude); an empty list filters nothing.
   apiPolicyMode: 'all' | 'include' | 'exclude';
   apiPolicyRefNos: string[];
