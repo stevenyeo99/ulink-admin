@@ -106,7 +106,8 @@ async function extractLinkedDocumentUrls(pdfBuffer, allowedHosts) {
  * sources share one allowlist/fetch implementation instead of two drifting copies.
  */
 function extractEmailBodyLinkedDocumentUrls(html, allowedHosts) {
-  return filterAllowedUrls(html, allowedHosts);
+  // An href in HTML writes & as &amp; (Freshdesk does). Left as it is, Azure reads no signature and answers 404.
+  return filterAllowedUrls(html.replace(/&amp;/gi, '&'), allowedHosts);
 }
 
 /**
