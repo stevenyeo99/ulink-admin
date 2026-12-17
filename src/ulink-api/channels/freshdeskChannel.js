@@ -129,10 +129,11 @@ async function fetchNewSubmissions(onSubmission) {
     const ticketExternalId = `ticket:${listed.id}`;
     // First message: only a ticket a member started inside the window. An old ticket that was only updated is not a
     // new claim, and an outbound ticket was started by us. With a claims group, only its tickets: other teams' tickets
-    // are no claims, and a ticket the automation has not put in the group yet is read on a later run. Replies on a
-    // known ticket are read below whatever its group is now.
+    // are no claims, and a ticket the automation has not put in the group yet is read on a later run. A ticket with an
+    // agent assigned is handled by a person: it stays with them (owner 2026-12-17). Replies on a known ticket are read
+    // below whatever its group or agent is now.
     const isNewTicket = listed.source !== SOURCE_OUTBOUND_EMAIL && new Date(listed.created_at) >= since
-      && (!groupId || listed.group_id === groupId);
+      && (!groupId || listed.group_id === groupId) && !listed.responder_id;
     // System settings email policy list: a ticket of another policy, or not in the claim subject format, does not become
     // a case. It stays in Freshdesk for Ops; the intake summary names it (its only trace). Read again on the next run.
     const policy = subjectPolicyRefNo(listed.subject);

@@ -99,6 +99,23 @@ it('with a claims group, a new ticket outside the group starts no case, and a st
   }
 });
 
+it('a new ticket with an agent assigned is left to the person; a stored ticket still gets its replies', async () => {
+  routeFetch({
+    '/tickets?updated_since=': reply([
+      { ...ticket, id: 4, responder_id: null }, // new, nobody on it: a case
+      { ...ticket, id: 5, responder_id: 67013249013 }, // new, a person picked it up: not ours
+      { ...ticket, id: 3, responder_id: 67013249013 }, // our case, assigned later: replies still read
+    ]),
+    '/tickets/4?include=requester': reply({ ...ticket, attachments: [] }),
+    '/tickets/4/conversations': reply([]),
+    '/tickets/3/conversations': reply([{ ...memberReply, id: 11, attachments: [] }]),
+  });
+  EmailMessage.findAll.mockImplementation(async () => [{ messageId: 'fd-ticket:3' }]);
+  const onSubmission = jest.fn(async () => ({ caseId: 7 }));
+  expect((await fetchNewSubmissions(onSubmission)).map((r) => r.externalId)).toEqual(['ticket:4', 'conv:11']);
+  expect(fetch.mock.calls.some(([url]) => url.includes('/tickets/5'))).toBe(false);
+});
+
 it('reads replies only on tickets whose first message is stored, old and outbound ones included', async () => {
   // fd-ticket:1 saved inbound, fd-ticket:2 our own outbound ticket, fd-ticket:3 an old saved ticket; ticket 6 unknown.
   EmailMessage.findAll.mockImplementation(async ({ where }) =>
