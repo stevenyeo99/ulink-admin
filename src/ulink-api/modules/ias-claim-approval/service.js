@@ -17,11 +17,12 @@ const { queueDedupedTask } = require('../shared/emailTaskQueue');
 const BLOCK_NAME = 'ias-claim-approval';
 const BUFFER_MS = 5 * 60 * 1000;
 
-// The settlement row's CRT_DATETIME ("01162026_14:06", Myanmar time) as a Date; null when IAS sends another shape, and
+// The settlement row's CRT_DATETIME ("01162026_14:06") as a Date, in the server's local time: the server runs in the
+// same time zone as IAS (owner, 2026-12-21; docs/deployment, server time zone). Null when IAS sends another shape, and
 // the row then counts at once rather than never.
 function settledAt(value) {
   const m = /^(\d{2})(\d{2})(\d{4})_(\d{2}):(\d{2})$/.exec(String(value ?? ''));
-  return m ? new Date(`${m[3]}-${m[1]}-${m[2]}T${m[4]}:${m[5]}:00+06:30`) : null;
+  return m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]), Number(m[4]), Number(m[5])) : null;
 }
 
 /**

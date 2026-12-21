@@ -139,7 +139,16 @@ docker restart ulink-api-uat
 
 `.env.uat` = the local `.env` with only the server-specific values changed: `NODE_ENV=production`, `LOG_LEVEL=info`,
 `STORAGE_ROOT` / `CONSOLE_UPLOAD_ROOT` / `CSR_UPLOAD_ROOT` under `/home/ulinkai/uat/ulink-attachments/`,
-`CONSOLE_URL=http://47.131.150.18:5173`, `CONSOLE_MIDDLEWARE_URL=https://tpa.api.ias.staging.ins-link.com/admin/_`.
+`CONSOLE_URL=http://47.131.150.18:5173`, `CONSOLE_MIDDLEWARE_URL=https://tpa.api.ias.staging.ins-link.com/admin/_`, `TZ=Asia/Bangkok`.
+`TZ` must be the time zone of IAS, because the claim approval job reads IAS times as the server's local time (the
+5-minute wait after JD3 approves a claim). The container runs in UTC unless `TZ` is set. IAS staging is UTC+7
+(`TZ=Asia/Bangkok`, seen on 2026-12-21). Ask IAS for the production time zone before go-live. If `TZ` is wrong, each
+non-STP claim waits hours, not 5 minutes, before its CSR email. After a restart, make sure that the server time is right:
+
+```bash
+docker exec -w /app ulink-api-uat node -e "require('./config'); console.log(new Date().toString())"   # must show IAS's time, GMT+0700
+```
+
 UAT shares the local Supabase DB, IMAP inbox and IAS staging — **do not run the pipelines on your machine once UAT's
 cron is on**. Prod's `.env` must use the prod DB / inbox / IAS (runbook Part 7).
 
@@ -182,7 +191,7 @@ Expect `Successfully tagged ulink-api-runtime:22`, then `v22.23.2` and `pdftoppm
 sed -i 's/\r$//' ~/upload/.env.uat
 install -m 600 ~/upload/.env.uat ~/uat/ulink-api/.env && rm ~/upload/.env.uat
 ls -l ~/uat/ulink-api/.env                                      # -rw------- ulinkai ulinkai
-grep -E '^(PORT|NODE_ENV|STORAGE_ROOT|CONSOLE_URL|CONSOLE_MIDDLEWARE_URL)=' ~/uat/ulink-api/.env   # non-secret values only
+grep -E '^(PORT|NODE_ENV|STORAGE_ROOT|CONSOLE_URL|CONSOLE_MIDDLEWARE_URL|TZ)=' ~/uat/ulink-api/.env   # non-secret values only
 ```
 
 **S6. First deploy** — unpacks the code and runs `npm ci`; ends in `FAILED at restart` because the container does

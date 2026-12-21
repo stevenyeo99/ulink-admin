@@ -81,15 +81,15 @@ it('API: waits at API_CLAIM_REVISED, then saves the amounts with the move to API
 });
 
 // Owner, 2026-12-21: the CSR goes to the customer for every non-STP decision (a full rejection too), but only once the
-// settlement row is 5 minutes old by its CRT_DATETIME (Myanmar time), so a JD3 correction is read first.
+// settlement row is 5 minutes old by its CRT_DATETIME (the server's local time, as IAS's), so a JD3 correction is read first.
 describe('the CSR email after JD3', () => {
-  const madeAt = { ...settled, CRT_DATETIME: '12212026_15:00' }; // 08:30 UTC
-  const at = (utc) => new Date(`2026-12-21T${utc}:00Z`);
+  const madeAt = { ...settled, CRT_DATETIME: '12212026_15:00' };
+  const at = (hhmm) => new Date(2026, 11, 21, ...hhmm.split(':').map(Number)); // local time
 
   it('waits for 5 minutes after IAS made the settlement row', async () => {
     getClaimStatus.mockResolvedValue(answer(madeAt));
-    expect(await approval.checkApproval({ claimNo: 'CL-1', since: emailCase.createdAt }, at('08:34'))).toEqual({ ready: false });
-    expect(await approval.checkApproval({ claimNo: 'CL-1', since: emailCase.createdAt }, at('08:35')))
+    expect(await approval.checkApproval({ claimNo: 'CL-1', since: emailCase.createdAt }, at('15:04'))).toEqual({ ready: false });
+    expect(await approval.checkApproval({ claimNo: 'CL-1', since: emailCase.createdAt }, at('15:05')))
       .toMatchObject({ ready: true, filename: 'CSR_CC_02_1.pdf', filepath: '/AYAS/Claims/' });
   });
 
