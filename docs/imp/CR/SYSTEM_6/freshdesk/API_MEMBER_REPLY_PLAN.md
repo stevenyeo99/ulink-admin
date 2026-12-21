@@ -37,7 +37,7 @@ No code. The owner answered all five decisions on 2026-11-05.
 
 1. The option. Decided: the existing switch `apiSendMissingDocumentsEmail` controls both directions. On: the system sends the email through Freshdesk and reads the member's reply. Off: the manual way, as today. There is no second switch, because two switches allow a bad mix. For example, the system sends the email but nobody reads the reply.
 2. The member's address. Decided as written: `API_CASE_CUSTOMER_EMAIL` stays one fixed address, because the IAS claim list has no member email. On dev, the test mailbox is enough. Production needs the real member address from IAS member info. This plan does not include that work.
-3. The settlement report email of an STP claim. Decided: the `CSR_REPORT` email goes by SMTP. The case usually has no member ticket yet, so by Freshdesk this email creates a new ticket. By SMTP, it never creates a ticket.
+3. The settlement report email of an STP claim. Decided: the `CSR_REPORT` email goes by SMTP. The case usually has no member ticket yet, so by Freshdesk this email creates a new ticket. By SMTP, it never creates a ticket. Changed 2026-12-21 (owner): if the case already has a ticket, the email is a reply on that ticket. With no ticket, it still goes by SMTP.
 4. The review lane. Decided: a member reply waits for the normal API pipeline run. A person's case-page upload still goes to the review lane, because only a person's upload is a person's decision.
 5. Waiting cases at a switch change. Decided: replies that came before the switch was turned on are not read. A person handles them by hand.
 

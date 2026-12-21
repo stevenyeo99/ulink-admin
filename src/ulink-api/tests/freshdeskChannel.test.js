@@ -255,6 +255,17 @@ describe('sendReply', () => {
     });
   });
 
+  it('a new outbound ticket goes in the claims group when one is set', async () => {
+    global.fetch = jest.fn(async () => reply({ id: 77 }));
+    config.freshdesk.groupId = '5';
+    try {
+      await sendReply({ messageId: null, references: null }, { to: 'customer@x.com', subject: 'Claim (Ref: T1)', bodyText: 'Hi' });
+    } finally {
+      delete config.freshdesk.groupId;
+    }
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ group_id: 5 });
+  });
+
   it('needs FRESHDESK_EMAIL_CONFIG_ID for a new outbound ticket', async () => {
     global.fetch = jest.fn();
     try {
@@ -284,41 +295,21 @@ it("a new ticket left for another read (replies-only) is not counted as stored, 
 });
 
 // A request to the member that waits for a person (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md Phase 3): a draft,
-// never an email. An API case with no ticket gets a new outbound ticket at JD1-Pending Doc, then the draft as a note.
+// never an email. Only on the case's ticket: a new ticket would email the member (owner, 2026-12-21).
 describe('saveDraft', () => {
   const draft = { to: 'member@example.com', subject: 'Claim 2604050015 (Ref: AYA-CL-1)', bodyText: 'Please send <A>' };
-  const freshdesk = () => jest.fn(async (url) => {
-    if (url.includes('/ticket_fields')) return reply([{ choices: { 2: ['Open'], 21: ['JD1-Pending Doc'] } }]);
-    if (url.endsWith('/tickets')) return reply({ id: 77 });
-    return reply({ id: 90 }); // the note
-  });
-
-  it('no ticket yet: a new outbound ticket at JD1-Pending Doc, then the draft as a private note', async () => {
-    global.fetch = freshdesk();
-    expect(await saveDraft({ messageId: null }, draft)).toEqual({ messageId: 'fd-ticket:77' });
-    const posts = fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
-    expect(posts.map(([url]) => url)).toEqual(['https://x.freshdesk.com/api/v2/tickets', 'https://x.freshdesk.com/api/v2/tickets/77/notes']);
-    expect(JSON.parse(posts[0][1].body)).toMatchObject({ email: 'member@example.com', subject: draft.subject, status: 21, type: 'Claim Submission', source: 10, email_config_id: 39 });
-    expect(JSON.parse(posts[1][1].body)).toEqual({ body: 'Please send &lt;A&gt;', private: true });
-    expect(JSON.parse(posts[0][1].body).group_id).toBeUndefined();
-  });
-
-  it('with a claims group, the new ticket goes in that group', async () => {
-    global.fetch = freshdesk();
-    config.freshdesk.groupId = '5';
-    try {
-      await saveDraft({ messageId: null }, draft);
-    } finally {
-      delete config.freshdesk.groupId;
-    }
-    const [post] = fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
-    expect(JSON.parse(post[1].body)).toMatchObject({ group_id: 5 });
-  });
 
   it('the case has a ticket: only the note, on that ticket', async () => {
-    global.fetch = freshdesk();
-    expect(await saveDraft({ messageId: 'fd-conv:9', references: 'fd-ticket:4' }, draft)).toEqual({ messageId: 'fd-conv:90' });
+    global.fetch = jest.fn(async () => reply({ id: 90 }));
+    expect(await saveDraft({ messageId: 'fd-ticket:4' }, draft)).toEqual({ messageId: 'fd-conv:90' });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://x.freshdesk.com/api/v2/tickets/4/notes']);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ body: 'Please send &lt;A&gt;', private: true });
+  });
+
+  it('no ticket: refuses, and opens no ticket', async () => {
+    global.fetch = jest.fn();
+    await expect(saveDraft({ messageId: null }, draft)).rejects.toThrow('a draft needs the case ticket');
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

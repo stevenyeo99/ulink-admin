@@ -243,6 +243,8 @@ async function sendReply(submission, reply) {
           status: OUTBOUND_TICKET_STATUS,
           priority: OUTBOUND_TICKET_PRIORITY,
           cc_emails: [...otherTo, ...ccEmails],
+          // In the claims group, as the claim emails are.
+          ...(claimsGroupId() && { group_id: claimsGroupId() }),
         },
         reply.attachments
       )
@@ -284,43 +286,16 @@ async function statusIdOf(name) {
   }
 }
 
-// A draft for the member (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md): the new ticket of an API case waits as
-// JD1-Pending Doc, a claim submission.
-const DRAFT_TICKET_STATUS = 'JD1-Pending Doc';
-const DRAFT_TICKET_TYPE = 'Claim Submission';
-
 /**
- * Save a request to the member as a draft: a private note, so nobody is emailed. The release later sends the request
- * with sendReply, as a reply on the same ticket. On the case's ticket; with no ticket yet (an API case), a new ticket
- * for the member first. That ticket is outbound, so intake never takes it for a new claim, and its description is only
- * the subject: a member who opens the Freshdesk portal sees nothing of the draft. Returns the message id for the
- * sender's outbound row: fd-ticket:<id> for a new ticket, fd-conv:<note id> otherwise.
- * ponytail: if the note fails after a new ticket was made, the next run makes another ticket; clean up by hand.
+ * Save a request to the member as a draft: a private note on the case's ticket, so nobody is emailed. The release
+ * later sends the request with sendReply, as a reply on the same ticket. A case with no ticket gets no draft on
+ * Freshdesk: a new ticket emails the member at once (dev test, 2026-12-21). Returns fd-conv:<note id>.
  */
 async function saveDraft(submission, draft) {
-  let ticketId = ticketIdOf(submission);
-  let messageId = null;
-  if (!ticketId) {
-    const [email] = splitAddresses(draft.to);
-    if (!email) throw new Error('freshdeskChannel: no recipient for the draft');
-    const ticket = await freshdesk.post('/tickets', {
-      email,
-      subject: draft.subject || '(no subject)',
-      description: textToHtml(draft.subject || '(no subject)'),
-      status: await statusIdOf(DRAFT_TICKET_STATUS),
-      priority: OUTBOUND_TICKET_PRIORITY,
-      type: DRAFT_TICKET_TYPE,
-      source: SOURCE_OUTBOUND_EMAIL,
-      // The release replies on this ticket: from the configured mailbox, as an outbound ticket.
-      ...(Number(config.freshdesk.emailConfigId) > 0 && { email_config_id: Number(config.freshdesk.emailConfigId) }),
-      // In the claims group, as the claim emails are.
-      ...(claimsGroupId() && { group_id: claimsGroupId() }),
-    });
-    ticketId = ticket.id;
-    messageId = `fd-ticket:${ticket.id}`;
-  }
+  const ticketId = ticketIdOf(submission);
+  if (!ticketId) throw new Error('freshdeskChannel: a draft needs the case ticket');
   const note = await freshdesk.post(`/tickets/${ticketId}/notes`, { body: textToHtml(draft.bodyText), private: true });
-  return { messageId: messageId || `fd-conv:${note.id}` };
+  return { messageId: `fd-conv:${note.id}` };
 }
 
 /**

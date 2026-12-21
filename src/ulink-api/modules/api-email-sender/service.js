@@ -134,31 +134,39 @@ async function conversationOf(caseRecord, audience, to) {
   return { thread, last };
 }
 
+// The case's Freshdesk ticket: the newest outbound fd-ticket: message of its thread, or null. On Freshdesk an API case
+// gets a ticket only from a real email to the member (owner, 2026-12-21); ULINK opens none for a draft, a team notice or
+// the settlement report. Once it has one, those go on it.
+async function caseTicket(thread) {
+  if (!thread || config.channel.driver !== 'freshdesk') return null;
+  return EmailMessage.findOne({ where: { threadId: thread.id, direction: 'outbound', messageId: { [Sequelize.Op.like]: 'fd-ticket:%' } }, order: [['createdAt', 'DESC']] });
+}
+
 // A request to the customer held for a person (output.heldEmail, owner 2026-12-14, FRESHDESK_NOTES_PLAN.md Phase 3):
-// on a channel that keeps drafts (Freshdesk), it is saved where the release will send it — a private note on the
-// case's ticket, or on a new ticket for the member. Nobody is emailed. Once per holding step (the case event).
+// a private note on the case's ticket when it has one. No ticket yet: the draft stays in ULINK (the case page shows it),
+// because a new outbound ticket emails the member at once (dev test, 2026-12-21). Nobody is emailed. Once per holding
+// step (the case event).
 const DRAFT_SAVED = 'API_DRAFT_SAVED';
 async function saveDraft(request, caseRecord) {
   const channel = getChannelAdapter();
   if (!channel.saveDraft) return;
+  const thread = await EmailThread.findOne({ where: { caseId: caseRecord.id }, order: [['createdAt', 'ASC']] });
+  const ticket = await caseTicket(thread);
+  if (!ticket) return;
   const done = await CaseEvent.findOne({ where: { caseId: caseRecord.id, blockName: JOB, newStatus: DRAFT_SAVED, rawRef: String(request.id) } });
   if (done) return;
   const draft = request.output.heldEmail;
   const to = await recipientFor(draft, caseRecord);
   const rendered = render(draft.taskType, draft.payload);
   const subject = await subjectOf(rendered, caseRecord);
-  const { thread, last } = await conversationOf(caseRecord, draft.audience, to);
-  const { messageId } = await channel.saveDraft({ messageId: last?.messageId || null, references: last?.referencesHeader || null }, { to, subject, bodyText: rendered.bodyText });
+  const { messageId } = await channel.saveDraft({ messageId: ticket.messageId, references: null }, { to, subject, bodyText: rendered.bodyText });
   await sequelize.transaction(async (transaction) => {
-    const threadId = thread
-      ? thread.id
-      : (await EmailThread.create({ caseId: caseRecord.id, subjectHint: subject, firstMessageId: messageId }, { transaction })).id;
     await EmailMessage.create({
-      threadId,
+      threadId: thread.id,
       direction: 'outbound',
       messageId,
-      inReplyTo: last?.messageId || null,
-      referencesHeader: [last?.referencesHeader, last?.messageId].filter(Boolean).join(' ') || null,
+      inReplyTo: ticket.messageId,
+      referencesHeader: ticket.messageId,
       fromAddr: config.smtp.fromAddr,
       toAddr: to,
       subject,
@@ -203,20 +211,17 @@ async function send(request) {
   // (conversationOf). Long threads work: each reply extends the References chain.
   const { thread, last } = await conversationOf(caseRecord, email.audience, to);
 
-  // On Freshdesk an API case gets a ticket only from its first member email (ULINK opens one only to ask the member for
-  // documents), never from a team notice or the settlement report of an STP claim (API_MEMBER_REPLY_PLAN.md decision 3).
-  // Once the case has a ticket, a team notice is a private note on it (owner, 2026-12-21, FRESHDESK_NOTES_PLAN.md).
-  // Otherwise team notices and the settlement report go by SMTP.
+  // Team notices and the settlement report never open a ticket (API_MEMBER_REPLY_PLAN.md decision 3): on the case's
+  // ticket when it has one (a private note, or a reply to the member), else by SMTP (owner, 2026-12-21).
   const internal = email.audience === 'internal';
-  const ticket = internal && thread && config.channel.driver === 'freshdesk'
-    ? await EmailMessage.findOne({ where: { threadId: thread.id, direction: 'outbound', messageId: { [Sequelize.Op.like]: 'fd-ticket:%' } }, order: [['createdAt', 'DESC']] })
-    : null;
-  const sender = ticket || !(internal || email.taskType === 'CSR_REPORT') ? getChannelAdapter() : imapSmtpChannel;
+  const offTicket = internal || email.taskType === 'CSR_REPORT';
+  const ticket = offTicket ? await caseTicket(thread) : null;
+  const sender = ticket || !offTicket ? getChannelAdapter() : imapSmtpChannel;
   // A Freshdesk id (fd-ticket:N / fd-conv:N) is no Message-ID: an SMTP email after one starts its own chain.
   const replyTo = ticket || (sender === imapSmtpChannel && /^fd-/.test(last?.messageId || '') ? null : last);
   const { messageId } = await sender.sendReply(
     { messageId: replyTo?.messageId || null, references: replyTo?.referencesHeader || null },
-    { to, cc, subject, bodyText: rendered.bodyText, attachments: rendered.attachments, ...(ticket && { internal: true }) }
+    { to, cc, subject, bodyText: rendered.bodyText, attachments: rendered.attachments, ...(ticket && internal && { internal: true }) }
   );
 
   await sequelize.transaction(async (transaction) => {

@@ -15,7 +15,7 @@ jest.mock('../channels', () => {
   const sendReply = jest.fn(async () => ({ messageId: `<m${(n += 1)}@test>` }));
   // One mock for both senders; the third argument says which one was called.
   // saveDraft: the Freshdesk channel keeps a held request as a draft (a private note on the ticket).
-  const saveDraft = jest.fn(async () => ({ messageId: 'fd-ticket:9' }));
+  const saveDraft = jest.fn(async () => ({ messageId: 'fd-conv:9' }));
   return { sendReply, saveDraft, getChannelAdapter: () => ({ sendReply: (s, r) => sendReply(s, r, 'channel'), saveDraft }) };
 });
 jest.mock('../channels/imapSmtpChannel', () => ({ sendReply: (s, r) => require('../channels').sendReply(s, r, 'smtp') }));
@@ -200,27 +200,52 @@ it('keeps the customer chain separate from internal emails, and follows the cust
 });
 
 // Every request to the customer waits for a person (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md Phase 3): a held
-// request (heldEmail) is saved once as a draft where the channel keeps drafts (Freshdesk), and the team email goes now.
+// request (heldEmail) is saved once as a draft on the case's Freshdesk ticket, and the team email goes now. No ticket:
+// the draft stays in ULINK, because a new ticket would email the member (owner, 2026-12-21).
 describe('a request held for a person', () => {
+  const config = require('../config');
   const { saveDraft } = require('../channels');
   const held = (id) => ({ ...request(id, { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: 'case-1', issues: ['No Medical Report(s)'], held: ['x'] }, dedupeKey: `held|${id}` }), output: {
     email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: 'case-1', issues: ['No Medical Report(s)'], held: ['x'] }, dedupeKey: `held|${id}` },
     heldEmail: missingDocs(['No Medical Report(s)']),
   } });
+  const withTicket = () => {
+    state.threads.push({ id: 'thread-1', caseId: 'case-1' });
+    state.messages.push({ threadId: 'thread-1', direction: 'outbound', toAddr: 'customer@test', subject: 'AYA SOMPO - API x', messageId: 'fd-ticket:7', referencesHeader: null });
+  };
+  beforeEach(() => { config.channel.driver = 'freshdesk'; });
+  afterAll(() => { config.channel.driver = 'imap'; });
 
-  it('saves the draft once, with the team email, and never emails the customer', async () => {
+  it('no ticket yet: no draft on Freshdesk, the team email by SMTP, the customer never emailed', async () => {
+    state.requests.push(held('step-1'));
+    expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(sendReply.mock.calls.map(([, reply, sender]) => [reply.to, sender])).toEqual([['ops@test', 'smtp']]);
+  });
+
+  it('with a ticket: the draft once as a note, and the team email as a private note on the same ticket', async () => {
+    withTicket();
     state.requests.push(held('step-1'));
     expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
     expect(saveDraft).toHaveBeenCalledTimes(1);
-    expect(saveDraft.mock.calls[0][1]).toMatchObject({ to: 'customer@test', bodyText: expect.stringContaining('1. No Medical Report(s)') });
-    expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['ops@test']);
-    expect(state.messages.find((m) => m.status === 'draft')).toMatchObject({ toAddr: 'customer@test', messageId: 'fd-ticket:9' });
-    expect(state.events.map((e) => e.newStatus)).toContain('API_DRAFT_SAVED');
+    expect(saveDraft.mock.calls[0]).toEqual([{ messageId: 'fd-ticket:7', references: null }, expect.objectContaining({ to: 'customer@test', bodyText: expect.stringContaining('1. No Medical Report(s)') })]);
+    expect(state.messages.find((m) => m.status === 'draft')).toMatchObject({ toAddr: 'customer@test', messageId: 'fd-conv:9' });
+    expect(sendReply.mock.calls.map(([submission, reply, sender]) => [submission.messageId, reply.internal, sender])).toEqual([['fd-ticket:7', true, 'channel']]);
 
     // A retry of the same request (the team email failed after the draft): no second draft.
     state.steps.length = 0;
     await run();
     expect(saveDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('the release with no ticket opens one with the real request', async () => {
+    state.requests.push(held('step-1'));
+    await run();
+    state.requests.push({ ...request('step-2', missingDocs(['No Medical Report(s)'])), job: 'case-review' });
+    await run();
+    const [submission, reply, sender] = sendReply.mock.calls[1];
+    expect([submission.messageId, reply.to, sender]).toEqual([null, 'customer@test', 'channel']);
+    expect(reply.bodyText).toContain('1. No Medical Report(s)');
   });
 
   it('a release keeps the repeat check: a reminder (its own key) goes out, the same request again does not', async () => {
@@ -235,29 +260,54 @@ describe('a request held for a person', () => {
 
   // Dev demo 2026-12-14: with one address for the customer and the team, the release replied to the team email and
   // Freshdesk opened a second ticket. The team email is known by its subject prefix, so the request joins the draft.
-  it('the release replies on the draft ticket, also when the customer and the team share one address', async () => {
-    const config = require('../config');
+  it('the release replies on the case ticket, also when the customer and the team share one address', async () => {
     const customer = config.apiEmail.customerEmail;
     config.apiEmail.customerEmail = 'ops@test';
     try {
+      state.threads.push({ id: 'thread-1', caseId: 'case-1' });
+      state.messages.push({ threadId: 'thread-1', direction: 'outbound', toAddr: 'ops@test', subject: 'AYA SOMPO - API x', messageId: 'fd-ticket:7', referencesHeader: null });
       state.requests.push(held('step-1'));
       await run();
       state.requests.push({ ...request('step-2', missingDocs(['No Medical Report(s)'])), job: 'case-review' });
       await run();
       const [submission, reply] = sendReply.mock.calls.find(([, r]) => !r.subject.startsWith('(ULINK AI)'));
       expect(reply.to).toBe('ops@test');
-      expect(submission.messageId).toBe('fd-ticket:9'); // the draft's ticket, not the team email
+      expect(submission.references).toContain('fd-ticket:7'); // the draft on the ticket, not the team note
     } finally {
       config.apiEmail.customerEmail = customer;
     }
   });
 
   it('a draft that Freshdesk refuses never stops the team notice', async () => {
-    saveDraft.mockRejectedValueOnce(new Error('Freshdesk has no ticket status named "JD1-Pending Doc"'));
+    withTicket();
+    saveDraft.mockRejectedValueOnce(new Error('Freshdesk is down'));
     state.requests.push(held('step-1'));
     expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
     expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['ops@test']);
-    expect(state.events.find((e) => e.newStatus === 'API_DRAFT_NOT_SAVED').message).toMatch(/JD1-Pending Doc/);
+    expect(state.events.find((e) => e.newStatus === 'API_DRAFT_NOT_SAVED').message).toMatch(/Freshdesk is down/);
+  });
+});
+
+describe('the settlement report on Freshdesk (owner, 2026-12-21)', () => {
+  const config = require('../config');
+  const csr = () => ({ ...request('step-1', { taskType: 'CSR_REPORT', audience: 'customer', payload: { csrFilePath: '/csr/CSR-1.pdf', claimNo: '2604050015' }, dedupeKey: 'CSR-1.pdf' }), job: 'api-claim-stp' });
+  beforeEach(() => { config.channel.driver = 'freshdesk'; });
+  afterAll(() => { config.channel.driver = 'imap'; });
+
+  it('is a reply on the case ticket when it has one', async () => {
+    state.threads.push({ id: 'thread-1', caseId: 'case-1' });
+    state.messages.push({ threadId: 'thread-1', direction: 'outbound', toAddr: 'customer@test', subject: 'AYA SOMPO - API x', messageId: 'fd-ticket:7', referencesHeader: null });
+    state.requests.push(csr());
+    await run();
+    const [submission, reply, sender] = sendReply.mock.calls[0];
+    expect([submission.messageId, reply.to, reply.internal, sender]).toEqual(['fd-ticket:7', 'customer@test', undefined, 'channel']);
+    expect(reply.attachments).toEqual([expect.objectContaining({ path: '/csr/CSR-1.pdf' })]);
+  });
+
+  it('goes by SMTP and opens no ticket when the case has none', async () => {
+    state.requests.push(csr());
+    await run();
+    expect(sendReply.mock.calls.map((c) => c[2])).toEqual(['smtp']);
   });
 });
 
