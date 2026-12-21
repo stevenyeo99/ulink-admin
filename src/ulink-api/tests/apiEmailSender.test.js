@@ -7,6 +7,7 @@ jest.mock('../config', () => ({
   apiEmail: { customerEmail: 'customer@test', batchLimit: 20 },
   emailSender: { internalReviewEmail: 'ops@test' },
   smtp: { fromAddr: 'claims@test' },
+  channel: { driver: 'imap' },
 }));
 jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn(async () => ({ apiMemberOwnEmail: false })) }));
 jest.mock('../channels', () => {
@@ -46,7 +47,8 @@ jest.mock('../db/models', () => {
         // subject: { like | notLike: '(ULINK AI) %' }, the team side's prefix.
         const team = (m) => (m.subject || '').startsWith('(ULINK AI) ');
         const subjectOk = (m, s) => !s || (s[Op.like] ? team(m) : !team(m));
-        const matches = (m) => m.threadId === where.threadId && (or
+        const ticketOk = (m) => !where.messageId || (m.messageId || '').startsWith('fd-ticket:');
+        const matches = (m) => m.threadId === where.threadId && ticketOk(m) && (or
           ? or.some((c) => m.direction === c.direction && (!c.toAddr || m.toAddr === c.toAddr) && subjectOk(m, c.subject))
           : m.direction === where.direction && (!('toAddr' in where) || m.toAddr === where.toAddr) && subjectOk(m, where.subject));
         const oldestFirst = query.order?.[0]?.[1] === 'ASC';
@@ -67,7 +69,7 @@ jest.mock('../db/models', () => {
 
 const { state } = require('../db/models');
 const { sendReply } = require('../channels');
-const { run } = require('../modules/api-email-sender/service');
+const { run, subjectFor } = require('../modules/api-email-sender/service');
 
 const request = (id, email) => ({ id, caseId: 'case-1', job: 'api-document-checking', status: 'DONE', output: { email } });
 const missingDocs = (issues) => ({ taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: { issues }, dedupeKey: [...issues].sort().join('|') });
@@ -84,7 +86,7 @@ it('sends the first email as a new email and starts the case thread', async () =
 
   const [submission, reply] = sendReply.mock.calls[0];
   expect(submission).toEqual({ messageId: null, references: null }); // no In-Reply-To: a new email
-  expect(reply).toMatchObject({ to: 'customer@test', cc: 'cc@test', subject: 'AYA Sompo claim 2604050015 — Additional documents required (Ref: STEVENEVERHILLC58)' });
+  expect(reply).toMatchObject({ to: 'customer@test', cc: 'cc@test', subject: 'AYA SOMPO - API Reimbursement Claim Submission [] [] [] (Ref: STEVENEVERHILLC58)' });
   expect(reply.bodyText).toContain('1. No Medical Report(s)'); // the email flow's own MISSING_DOCUMENTS template
   expect(state.threads).toEqual([expect.objectContaining({ caseId: 'case-1', firstMessageId: '<m1@test>' })]);
   expect(state.messages[0]).toMatchObject({ threadId: 'thread-1', direction: 'outbound', messageId: '<m1@test>', inReplyTo: null });
@@ -126,6 +128,40 @@ it('an SMTP email after a Freshdesk ticket starts its own chain (a Freshdesk id 
 
   expect(sendReply.mock.calls[0][0]).toEqual({ messageId: null, references: null });
   expect(sendReply.mock.calls[0][2]).toBe('smtp');
+});
+
+describe('a team notice on Freshdesk (owner, 2026-12-21)', () => {
+  const config = require('../config');
+  const notice = (id) => ({ ...request(id, {
+    taskType: 'MEMBER_VERIFY_ISSUE', audience: 'internal', payload: { caseId: 'case-1', reasonCode: 'MEMBER_NOT_FOUND', reason: 'x' }, dedupeKey: id,
+  }), job: 'api-member-verification' });
+  beforeEach(() => { config.channel.driver = 'freshdesk'; });
+  afterAll(() => { config.channel.driver = 'imap'; });
+
+  it('is a private note on the case ticket once the case has one', async () => {
+    state.threads.push({ id: 'thread-1', caseId: 'case-1' });
+    state.messages.push({ threadId: 'thread-1', direction: 'outbound', toAddr: 'customer@test', messageId: 'fd-ticket:7', referencesHeader: null });
+    state.messages.push({ threadId: 'thread-1', direction: 'outbound', toAddr: 'customer@test', messageId: 'fd-conv:8', referencesHeader: 'fd-ticket:7' });
+    state.requests.push(notice('step-1'));
+
+    expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
+
+    const [submission, reply, sender] = sendReply.mock.calls[0];
+    expect(sender).toBe('channel');
+    expect(submission).toEqual({ messageId: 'fd-ticket:7', references: null });
+    expect(reply).toMatchObject({ to: 'ops@test', internal: true });
+    expect(reply.subject).toMatch(/^\(ULINK AI\) /); // the row stays on the team side
+  });
+
+  it('goes by SMTP while the case has no ticket', async () => {
+    state.requests.push(notice('step-1'));
+
+    await run();
+
+    const [, reply, sender] = sendReply.mock.calls[0];
+    expect(sender).toBe('smtp');
+    expect(reply.internal).toBeUndefined();
+  });
 });
 
 it('skips an email that repeats the last one of the same type (same dedupe key)', async () => {
@@ -274,4 +310,15 @@ describe("the member's own address (setting apiMemberOwnEmail)", () => {
     await run();
     expect(sentTo()).toEqual(['customer@test', 'zin@ri.org']);
   });
+});
+
+it('fills the subject from the claim form, then IAS member information, and leaves a missing value empty', () => {
+  const caseRecord = { tpaCaseNumber: 'AYA-CL-26043392', claimNo: '2610080016' };
+  const view = {
+    extractedFields: { policy: { company_name: 'IRRAWADDY GREEN TOWERS LIMITED', policy_no: '' }, claimant: { claimant_name: 'Min Thuta Kyaw' } },
+    iasMemberInfoResponse: { payload: { policyholder: { POHO_NAME_1: 'KILOCAL LIMITED' }, policies: [{ POCY_REF_NO: 'AYA/YGN/AYH/25000570' }] } },
+  };
+  expect(subjectFor({}, caseRecord, view))
+    .toBe('AYA SOMPO - API Reimbursement Claim Submission [IRRAWADDY GREEN TOWERS LIMITED] [AYA/YGN/AYH/25000570] [Min Thuta Kyaw] (Ref: AYA-CL-26043392)');
+  expect(subjectFor({ subject: '(ULINK AI) Team note' }, caseRecord, view)).toBe('(ULINK AI) Team note (Ref: AYA-CL-26043392)');
 });

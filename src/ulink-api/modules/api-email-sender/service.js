@@ -28,18 +28,26 @@ const JOB = 'api-email-sender';
 const SOURCE_JOBS = ['api-material-download', 'api-member-verification', 'api-document-checking', 'api-reply-intake', 'api-claim-revision', 'api-claim-stp', 'case-review'];
 const API_ROUTE_KEY = 'ayas_member_claim';
 
-// Customer templates have no subject of their own (email cases reply under the customer's
-// subject); API emails start their own thread, so they need one.
-const CUSTOMER_SUBJECTS = {
-  MISSING_DOCUMENTS: 'Additional documents required',
-  CSR_REPORT: 'Claim settlement report',
-};
-
-function subjectFor(email, rendered, caseRecord) {
+// Customer templates have no subject of their own (email cases reply under the customer's subject); API emails start
+// their own thread, so they need one. One subject for every customer email, in the layout of an email claim ticket
+// with API in place of the CRM number (owner, 2026-12-21). Each value from the claim form, then IAS member information,
+// else empty: the first email can go out before either exists (no console images). No IAS claim number.
+// view: apiCaseView of the case.
+function subjectFor(rendered, caseRecord, view = {}) {
   const ref = `(Ref: ${caseRecord.tpaCaseNumber})`;
   if (rendered.subject) return `${rendered.subject} ${ref}`;
-  return `AYA Sompo claim ${caseRecord.claimNo} — ${CUSTOMER_SUBJECTS[email.taskType] || 'Your claim'} ${ref}`;
+  const form = view.extractedFields || {};
+  const ias = view.iasMemberInfoResponse?.payload || {};
+  const values = [
+    form.policy?.company_name || ias.policyholder?.POHO_NAME_1,
+    form.policy?.policy_no || ias.policies?.[0]?.POCY_REF_NO,
+    form.claimant?.claimant_name || ias.member?.MBR_LAST_NAME,
+  ].map((value) => `[${String(value ?? '').trim()}]`);
+  return `AYA SOMPO - API Reimbursement Claim Submission ${values.join(' ')} ${ref}`;
 }
+
+const subjectOf = async (rendered, caseRecord) => (rendered.subject ? subjectFor(rendered, caseRecord)
+  : subjectFor(rendered, caseRecord, apiCaseView(await ApiCaseStep.findAll({ where: { caseId: caseRecord.id } }))));
 
 const LOOKS_LIKE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const usable = (address) => (typeof address === 'string' && LOOKS_LIKE_EMAIL.test(address.trim()) ? address.trim() : null);
@@ -138,7 +146,7 @@ async function saveDraft(request, caseRecord) {
   const draft = request.output.heldEmail;
   const to = await recipientFor(draft, caseRecord);
   const rendered = render(draft.taskType, draft.payload);
-  const subject = subjectFor(draft, rendered, caseRecord);
+  const subject = await subjectOf(rendered, caseRecord);
   const { thread, last } = await conversationOf(caseRecord, draft.audience, to);
   const { messageId } = await channel.saveDraft({ messageId: last?.messageId || null, references: last?.referencesHeader || null }, { to, subject, bodyText: rendered.bodyText });
   await sequelize.transaction(async (transaction) => {
@@ -189,21 +197,26 @@ async function send(request) {
   const to = await recipientFor(email, caseRecord);
   const route = await ClaimRoute.findOne({ where: { routeKey: API_ROUTE_KEY }, attributes: ['ccEmail'] });
   const cc = route?.ccEmail || null;
-  const subject = subjectFor(email, rendered, caseRecord);
+  const subject = await subjectOf(rendered, caseRecord);
 
   // First API email for the case starts its thread; later ones reply to the latest message of the same conversation
   // (conversationOf). Long threads work: each reply extends the References chain.
   const { thread, last } = await conversationOf(caseRecord, email.audience, to);
 
-  // Internal emails and the settlement report always go by SMTP: on Freshdesk an API case gets a ticket only from its
-  // first member email (ULINK opens one only to ask the member for documents), never from a team notice or the
-  // settlement report of an STP claim (API_MEMBER_REPLY_PLAN.md decision 3).
-  const sender = email.audience === 'internal' || email.taskType === 'CSR_REPORT' ? imapSmtpChannel : getChannelAdapter();
+  // On Freshdesk an API case gets a ticket only from its first member email (ULINK opens one only to ask the member for
+  // documents), never from a team notice or the settlement report of an STP claim (API_MEMBER_REPLY_PLAN.md decision 3).
+  // Once the case has a ticket, a team notice is a private note on it (owner, 2026-12-21, FRESHDESK_NOTES_PLAN.md).
+  // Otherwise team notices and the settlement report go by SMTP.
+  const internal = email.audience === 'internal';
+  const ticket = internal && thread && config.channel.driver === 'freshdesk'
+    ? await EmailMessage.findOne({ where: { threadId: thread.id, direction: 'outbound', messageId: { [Sequelize.Op.like]: 'fd-ticket:%' } }, order: [['createdAt', 'DESC']] })
+    : null;
+  const sender = ticket || !(internal || email.taskType === 'CSR_REPORT') ? getChannelAdapter() : imapSmtpChannel;
   // A Freshdesk id (fd-ticket:N / fd-conv:N) is no Message-ID: an SMTP email after one starts its own chain.
-  const replyTo = sender === imapSmtpChannel && /^fd-/.test(last?.messageId || '') ? null : last;
+  const replyTo = ticket || (sender === imapSmtpChannel && /^fd-/.test(last?.messageId || '') ? null : last);
   const { messageId } = await sender.sendReply(
     { messageId: replyTo?.messageId || null, references: replyTo?.referencesHeader || null },
-    { to, cc, subject, bodyText: rendered.bodyText, attachments: rendered.attachments }
+    { to, cc, subject, bodyText: rendered.bodyText, attachments: rendered.attachments, ...(ticket && { internal: true }) }
   );
 
   await sequelize.transaction(async (transaction) => {

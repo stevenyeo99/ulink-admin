@@ -469,8 +469,9 @@ customer with the PDF attached (same template).
 - **Thread:** the first email is a new email and creates the case's `ulink_email_threads` row (our `Message-ID` as
   `first_message_id`); later ones reply to the latest message in that thread. Every message is stored in
   `ulink_email_messages`, which is what reply matching (7.2) uses.
-- **Subject** always ends with `(Ref: <tpaCaseNumber>)`. Customer: `AYA Sompo claim <clNo> — Additional documents
-  required (Ref: …)`; internal: the template's own subject plus the ref.
+- **Subject** always ends with `(Ref: <tpaCaseNumber>)`. Customer (every type): `AYA SOMPO - API Reimbursement Claim
+  Submission [company] [policy] [claimant] (Ref: …)`, each value from the claim form, then IAS member information,
+  else empty (2026-12-21); internal: the template's own subject plus the ref.
 - **Dedupe:** same rule as the email flow — if the last email of the same type for the case had the same dedupe key,
   it is skipped (recorded as `skipped`).
 - **Failure** (SMTP, missing config): a `FAILED` row with the error; retried next run.

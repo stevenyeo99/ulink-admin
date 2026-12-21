@@ -17,7 +17,7 @@ A private note is staff-only text on a ticket. Freshdesk does not email it, and 
 |---|---|---|---|
 | Email case, Freshdesk driver | The 5 internal types: `MEMBER_VERIFY_ISSUE`, `CLAIM_APPROVAL_REVIEW`, `CLAIM_SUBMIT_ISSUE`, `DOCUMENTS_INCOMPLETE`, `CONSOLE_UPLOAD_ISSUE` | Forward of the ticket to `INTERNAL_REVIEW_EMAIL` | Private note on the case's ticket. No email. |
 | Email case, IMAP driver | The same 5 types | Email to `INTERNAL_REVIEW_EMAIL` | No change (no ticket) |
-| API case | Internal emails | SMTP email to `INTERNAL_REVIEW_EMAIL` | No change |
+| API case | Internal emails | SMTP email to `INTERNAL_REVIEW_EMAIL` | No change. Changed 2026-12-21 (owner): on the Freshdesk driver, once the case has a ticket, a private note on that ticket. No ticket yet, or the IMAP driver: SMTP email as before. |
 | Both flows | Further-documents request to the member | Sent at once, unless the AI is unsure and the hold switch is on | Held as a draft. A person releases it in the console. See Phase 2. |
 
 ## Phases
@@ -110,3 +110,4 @@ Known limits:
 | 2026-12-14 | 2 and 3 review | 5 findings, all fixed. The release reads the newest step that holds a request. The console watch reads API_REQUEST_REVIEW. A refused draft never stops the team notice. The draft ticket uses the configured mailbox (`email_config_id`), and the member notification on a new ticket is a Phase 4 check. A release keeps the repeat check: a reminder has its own key, and the same request is not sent twice. Tests: full suite passes (848). |
 | 2026-12-14 | 4 demo | Email case: passed (draft note, release by Playwright, public reply on ticket 4). API case: hold and draft ticket passed. The release opened a new ticket, because the customer and the team share one address on dev. Fixed: a team email is known by its subject prefix. A rerun is open. Release button on the case page only. Handoff: `SESSION_HANDOFF_20261214.md`. |
 | 2026-12-15 | 4 flowcharts | `API_CASE_FLOWCHART.md` and `EMAIL_CASE_FLOWCHART.md` updated: API_REQUEST_REVIEW, every system request held as a draft and released on the case page, team notices as private notes on Freshdesk, the two removed switches gone. Both svg files rendered, both published copies republished. Open: API rerun, code review. |
+| 2026-12-21 | API notes | Owner: an API team notice is a private note on the case's ticket once the case has one (newest outbound `fd-ticket:` message), SMTP otherwise. The settlement report stays on SMTP. `modules/api-email-sender/service.js`, 2 tests. Dev demo open. |
