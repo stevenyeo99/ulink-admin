@@ -19,6 +19,7 @@ We build one phase at a time. Each phase waits for owner approval, and gets a co
 | `API_INCOMPLETE`, `API_CLAIM_SUSPENDED` | JD1-Pending Doc |
 | `API_CLAIM_REVISED` | JD2-Pending Approval |
 | `API_CSR_SENT`, `API_CLAIM_APPROVED` | JD3-Approved |
+| A status above, when IAS paid 0 (`Case.payAmt` 0: STP from the revise answer, non-STP from Get Claim Status) | JD2-Rejected (owner, 2026-12-21) |
 
 - API values for the fields that have an email meaning:
 

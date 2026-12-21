@@ -42,6 +42,10 @@ const API_TICKET_STATUS = {
   API_CLAIM_APPROVED: 'JD3-Approved',
 };
 
+// IAS paid nothing (payAmt 0): a full rejection, in place of the status above. STP: from the submit or revise answer;
+// non-STP: from Get Claim Status once JD3 decided (owner, 2026-12-21). No amount yet (null) keeps the status above.
+const REJECTED = 'JD2-Rejected';
+
 // Before recognition, or not a claim: the ticket gets no type and no fields.
 // An API case is not a claim yet until recognition read it (no recognizedType): API_REQUEST_REVIEW and API_NO_DOCUMENTS
 // come before the reading when the console has no images, and the no-documents request can open the ticket.
@@ -123,8 +127,9 @@ const API_FIELDS = {
 function ticketUpdateFor(caseRecord, facts = {}) {
   if (notAClaimYet(caseRecord)) return { status: null, type: null, fields: {} };
   const api = caseRecord.source === 'API';
+  const mapped = (api ? API_TICKET_STATUS : TICKET_STATUS)[caseRecord.currentStatus] || null;
   return {
-    status: facts.statusSent ? null : (api ? API_TICKET_STATUS : TICKET_STATUS)[caseRecord.currentStatus] || null,
+    status: facts.statusSent || !mapped ? null : rounded(caseRecord.payAmt) === 0 ? REJECTED : mapped,
     type: 'Claim Submission',
     fields: Object.fromEntries(Object.entries(api ? API_FIELDS : FIELDS).map(([name, value]) => [name, value(caseRecord, facts) ?? null])),
   };

@@ -117,6 +117,15 @@ it('sets JD3-Approved once JD3 approved a non-STP claim in IAS', () => {
   expect(ticketUpdateFor(caseAt('CLAIM_APPROVED')).status).toBe('JD3-Approved');
 });
 
+it('sets JD2-Rejected when IAS paid nothing, STP or non-STP, email or API', () => {
+  expect(ticketUpdateFor(caseAt('CLAIM_APPROVED', { payAmt: '0.00' })).status).toBe('JD2-Rejected');
+  expect(ticketUpdateFor(caseAt('CLAIM_CREATED', { isStp: true, payAmt: 0 })).status).toBe('JD2-Rejected');
+  expect(ticketUpdateFor({ ...caseAt('API_CSR_SENT', { payAmt: 0 }), source: 'API', recognizedType: 'x' }).status).toBe('JD2-Rejected');
+  expect(ticketUpdateFor(caseAt('CLAIM_CREATED', { payAmt: null })).status).toBe('JD2-Pending Approval');
+  expect(ticketUpdateFor(caseAt('CSR_SENT', { payAmt: '150000.00' })).status).toBe('JD3-Approved');
+  expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { payAmt: 0 })).status).toBeNull();
+});
+
 it('writes None for a benefit type that is not dental or vision', () => {
   expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { documentCheckResult: benefit('VS') })).fields.cf_dental_or_vision).toBe('Vision Claim');
   expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { documentCheckResult: benefit('OP') })).fields.cf_dental_or_vision).toBe('None');

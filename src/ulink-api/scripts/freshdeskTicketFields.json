@@ -7,6 +7,7 @@
         { "value": "JD1-Pending Doc", "stop_sla_timer": true },
         { "value": "JD2-Voided", "stop_sla_timer": false },
         { "value": "JD2-Pending Approval", "stop_sla_timer": false },
+        { "value": "JD2-Rejected", "stop_sla_timer": false },
         { "value": "JD3-Approved", "stop_sla_timer": false }
       ]
     },
