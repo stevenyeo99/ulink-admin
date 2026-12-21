@@ -10,7 +10,7 @@ const { apiCaseView } = require('../api-pipeline/caseView');
 //
 //   input:  a DONE step whose output.email is { taskType, audience, payload, dedupeKey }
 //           (api-material-download, api-member-verification, api-document-checking, api-reply-intake,
-//           api-claim-revision, api-claim-stp)
+//           api-claim-revision, api-claim-stp, api-claim-approval)
 //   output: { to, cc, subject, messageId, threadId }  or  { skipped: 'same as the last one sent' }
 //
 // Separate from the email pipeline's email-sender on purpose: that one sends every PENDING
@@ -25,7 +25,7 @@ const { apiCaseView } = require('../api-pipeline/caseView');
 
 const JOB = 'api-email-sender';
 // case-review: a person released a held missing-documents email (POST /api/cases/:id/release-missing-documents).
-const SOURCE_JOBS = ['api-material-download', 'api-member-verification', 'api-document-checking', 'api-reply-intake', 'api-claim-revision', 'api-claim-stp', 'case-review'];
+const SOURCE_JOBS = ['api-material-download', 'api-member-verification', 'api-document-checking', 'api-reply-intake', 'api-claim-revision', 'api-claim-stp', 'api-claim-approval', 'case-review'];
 const API_ROUTE_KEY = 'ayas_member_claim';
 
 // Customer templates have no subject of their own (email cases reply under the customer's subject); API emails start

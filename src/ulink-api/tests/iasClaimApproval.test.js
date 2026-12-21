@@ -7,11 +7,19 @@ jest.mock('../db/models', () => ({
   CaseEvent: { create: jest.fn() },
 }));
 jest.mock('../modules/ias-claim-stp/iasClaimStatusClient', () => ({ getClaimStatus: jest.fn(), downloadFile: jest.fn() }));
+// The CSR download (ias-claim-stp's downloadAndStore) and the email-flow task queue.
+jest.mock('../modules/ias-claim-stp/service', () => ({
+  ...jest.requireActual('../modules/ias-claim-stp/service'),
+  downloadAndStore: jest.fn(async (c, r) => ({ csrFilePath: `/csr/${c.claimNo}/${r.filename}`, filename: r.filename })),
+}));
+jest.mock('../modules/shared/emailTaskQueue', () => ({ queueDedupedTask: jest.fn() }));
 
 const { Case, CaseEvent } = require('../db/models');
 const { getClaimStatus } = require('../modules/ias-claim-stp/iasClaimStatusClient');
 const approval = require('../modules/ias-claim-approval/service');
 const { job: apiJob } = require('../modules/api-claim-approval/service');
+const { downloadAndStore } = require('../modules/ias-claim-stp/service');
+const { queueDedupedTask } = require('../modules/shared/emailTaskQueue');
 
 const settled = { SCMA_OID_CL_STATUS: 'CL_STATUS_FC', FILENAME: 'CSR_CC_02_1.pdf', PATH: '/AYAS/Claims/', PAY_AMT: '1500.00', REJ_AMT: 380 };
 const pending = { SCMA_OID_CL_STATUS: 'CL_STATUS_PV', FILENAME: '', PATH: '' };
@@ -70,4 +78,41 @@ it('API: waits at API_CLAIM_REVISED, then saves the amounts with the move to API
   expect(result).toMatchObject({ nextStatus: 'API_CLAIM_APPROVED', output: { payAmt: 1500, rejAmt: 0 } });
   await result.save('tx');
   expect(Case.update).toHaveBeenCalledWith({ payAmt: 1500, rejAmt: 0 }, { where: { id: 'case-9' }, transaction: 'tx' });
+});
+
+// Owner, 2026-12-21: the CSR goes to the customer for every non-STP decision (a full rejection too), but only once the
+// settlement row is 5 minutes old by its CRT_DATETIME (Myanmar time), so a JD3 correction is read first.
+describe('the CSR email after JD3', () => {
+  const madeAt = { ...settled, CRT_DATETIME: '12212026_15:00' }; // 08:30 UTC
+  const at = (utc) => new Date(`2026-12-21T${utc}:00Z`);
+
+  it('waits for 5 minutes after IAS made the settlement row', async () => {
+    getClaimStatus.mockResolvedValue(answer(madeAt));
+    expect(await approval.checkApproval({ claimNo: 'CL-1', since: emailCase.createdAt }, at('08:34'))).toEqual({ ready: false });
+    expect(await approval.checkApproval({ claimNo: 'CL-1', since: emailCase.createdAt }, at('08:35')))
+      .toMatchObject({ ready: true, filename: 'CSR_CC_02_1.pdf', filepath: '/AYAS/Claims/' });
+  });
+
+  it('email: downloads the CSR and queues the CSR_REPORT email, a full rejection too', async () => {
+    Case.findAll.mockResolvedValue([emailCase]);
+    getClaimStatus.mockResolvedValue(answer({ ...settled, PAY_AMT: '0' }));
+    expect(await approval.run()).toEqual({ processed: 1, waiting: 0, errors: [] });
+    expect(queueDedupedTask).toHaveBeenCalledWith('tx', {
+      caseId: 'case-1', taskType: 'CSR_REPORT', dedupeKey: 'CSR_CC_02_1.pdf', payload: { csrFilePath: '/csr/CL-1/CSR_CC_02_1.pdf', claimNo: 'CL-1' },
+    });
+  });
+
+  it('email: a failed download leaves the case for the next run', async () => {
+    Case.findAll.mockResolvedValue([emailCase]);
+    getClaimStatus.mockResolvedValue(answer(settled));
+    downloadAndStore.mockRejectedValueOnce(new Error('download timeout'));
+    expect(await approval.run()).toEqual({ processed: 0, waiting: 0, errors: [{ caseId: 'case-1', error: 'download timeout' }] });
+    expect(Case.update).not.toHaveBeenCalled();
+  });
+
+  it('API: asks api-email-sender for the CSR_REPORT email', async () => {
+    getClaimStatus.mockResolvedValue(answer(settled));
+    const result = await apiJob.process({ caseRecord: { id: 'case-9', createdAt: emailCase.createdAt }, input: { 'api-claim-intake': { clNo: 'CL-9' } } });
+    expect(result.output.email).toEqual({ taskType: 'CSR_REPORT', audience: 'customer', payload: { csrFilePath: '/csr/CL-9/CSR_CC_02_1.pdf', claimNo: 'CL-9' }, dedupeKey: 'CSR_CC_02_1.pdf' });
+  });
 });

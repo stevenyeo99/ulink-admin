@@ -70,8 +70,9 @@ flowchart TD
   RF -.-> E7[/Team: claim submit issue/]:::mail
   I -->|created, not STP| R([CLAIM_CREATED<br/>JD3 approves in IAS]):::done
   R -.-> E8[/Team: claim ready for review/]:::mail
-  R --> AP[Claim approval · crontab<br/>IAS settlement row → PAY_AMT, REJ_AMT]:::job
+  R --> AP[Claim approval · crontab<br/>IAS settlement row, 5 min old → PAY_AMT, REJ_AMT, CSR]:::job
   AP --> APD([CLAIM_APPROVED]):::done
+  APD -.-> E14[/Customer: settlement report/]:::mail
   I -->|created, STP| J[9 · Claim STP<br/>downloads the settlement report]:::job
   J --> CSR([CSR_SENT]):::done
   J -.-> E9[/Customer: settlement report/]:::mail
@@ -108,6 +109,6 @@ flowchart TD
 - Claim preparation decides STP. A never-STP diagnosis, vitamins, an amount over the limit or an open review point makes the claim non-STP. JD3 then approves it in IAS.
 - If the claim form text gives no diagnosis code (R69), or only "unwell" (R53), claim preparation tries the doctor's note text. A sure code from the note can go STP when every other condition is met. The AI summary and the STP line say that it came from the note.
 - A person's decision at a stop marks the case. The email review lane then runs the same jobs at once, on marked cases only.
-- The claim approval job (`/api/jobs/ias-claim-approval/run`) is not part of the pipelines: crontab calls it. It asks IAS Get Claim Status for each non-STP claim that waits for JD3. When the claim has its settlement row (`CL_STATUS_FC` with a CSR file), the job saves `PAY_AMT` and `REJ_AMT` on the case. A rejection is `REJ_AMT` above zero. The job downloads no CSR and sends no customer email.
+- The claim approval job (`/api/jobs/ias-claim-approval/run`) is not part of the pipelines: crontab calls it. It asks IAS Get Claim Status for each non-STP claim that waits for JD3. When the claim has its settlement row (`CL_STATUS_FC` with a CSR file), the job saves `PAY_AMT` and `REJ_AMT` on the case. A rejection is `REJ_AMT` above zero. The job counts the row only 5 minutes after IAS made it (`CRT_DATETIME`), so a JD3 correction is read first. It then downloads the CSR and emails it to the customer, a full rejection (paid 0) too. IAS also emails the CSR, so the customer can get it twice: ULINK asked for its own email (owner, 2026-12-21).
 - Email intake (Freshdesk) filters new claim tickets by the policy list on *System settings → Email cases: which policies* (`emailPolicyRefNos`, `emailPolicyMode`), a list of its own, so API and email can start on different policies. The policy is the second value in square brackets in the ticket subject, for example `[AYA/YGN/AYH/26000002]` in `AYA SOMPO - Reimbursement Claim Submission [COMPANY] [AYA/YGN/AYH/26000002] [Claimant] CRM:0001182`. An empty list means all policies. With *Only these policies*, a ticket of another policy is skipped. With *All policies except these*, a ticket of a listed policy is skipped. While a list is saved, a ticket whose subject has no second bracket value is skipped in both modes. A skipped ticket does not become a case: it stays in Freshdesk for Ops, and the email intake run lists it in `skippedPolicyTickets`. Replies on a ticket that is already a case are always read.
 - When a job fails because IAS, the console or LM Studio does not answer, the case keeps its status. The next pipeline run tries again.

@@ -164,6 +164,16 @@ it("a reviewer's own line still open: the revision is suspended, even after an e
   expect(result.output.payload.isSuspense).toBe('Y');
 });
 
+it('a documents override lifts the suspense: a held check, or a reply without files (owner, 2026-12-21)', async () => {
+  checkCase.mockResolvedValue(prepared(false));
+  for (const from of ['API_DOCUMENTS_REVIEW', 'API_REQUEST_REVIEW']) {
+    const result = await job.process({ caseRecord, input: { ...inputWith(failed), 'case-override': { from } } });
+    expect(result.output.payload.isSuspense).toBe('N');
+  }
+  const member = await job.process({ caseRecord, input: { ...inputWith(failed), 'case-override': { from: 'API_MEMBER_REVIEW_REQUIRED' } } });
+  expect(member.output.payload.isSuspense).toBe('Y');
+});
+
 // The AI unsure of the diagnosis code or a voucher's benefit (owner, 2026-10-20): with the switch on, a person decides
 // before the revision (API_PREPARATION_REVIEW).
 describe('claim preparation stop', () => {

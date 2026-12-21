@@ -1,33 +1,48 @@
 const { Op } = require('sequelize');
 const { sequelize, Case, CaseEvent } = require('../../db/models');
 const { getClaimStatus } = require('../ias-claim-stp/iasClaimStatusClient');
-const { buildFromDatetime, findReadyReport } = require('../ias-claim-stp/service');
+const { buildFromDatetime, findReadyReport, downloadAndStore } = require('../ias-claim-stp/service');
 const { statusAmounts } = require('../shared/iasAmounts');
+const { queueDedupedTask } = require('../shared/emailTaskQueue');
 
 // ias-claim-approval: a non-STP email claim waits at CLAIM_CREATED until JD3 approves it in IAS, a day or more
 // later. Run by crontab (POST /api/jobs/ias-claim-approval/run, with api-claim-approval for API cases), not by the
 // pipeline. Asks IAS Get Claim Status; once the claim has its settlement row (CL_STATUS_FC with a CSR file), saves
 // what IAS paid and rejected (PAY_AMT, REJ_AMT) and moves the case to CLAIM_APPROVED. A rejection is REJ_AMT above
-// zero; a full rejection is PAY_AMT 0. No CSR download and no customer email: JD3's path in IAS does that.
+// zero; a full rejection is PAY_AMT 0. It downloads the CSR and emails it to the customer (CSR_REPORT), a full rejection
+// too (owner, 2026-12-21). IAS also emails it, so the customer can get it twice: ULINK asked for its own email.
+// The settlement row counts only 5 minutes after IAS made it (owner, 2026-12-21), so a JD3 correction is read first.
 // Not ready yet: the case waits for the next run. Technical failure (IAS error): the case stays, retried next run.
 
 const BLOCK_NAME = 'ias-claim-approval';
+const BUFFER_MS = 5 * 60 * 1000;
+
+// The settlement row's CRT_DATETIME ("01162026_14:06", Myanmar time) as a Date; null when IAS sends another shape, and
+// the row then counts at once rather than never.
+function settledAt(value) {
+  const m = /^(\d{2})(\d{2})(\d{4})_(\d{2}):(\d{2})$/.exec(String(value ?? ''));
+  return m ? new Date(`${m[3]}-${m[1]}-${m[2]}T${m[4]}:${m[5]}:00+06:30`) : null;
+}
 
 /**
  * The claim's settlement row in IAS, with its amounts: { ready: false } until JD3 approved it.
  * since: when the case was created, so the answer covers every status row of the claim (the claim is approved days
  * after it was created; ias-claim-stp asks from today because an STP claim settles within the day).
  */
-async function checkApproval({ claimNo, since }) {
+async function checkApproval({ claimNo, since }, now = new Date()) {
   const response = await getClaimStatus({ claimNo, fromDatetime: buildFromDatetime(new Date(since)) });
   const report = findReadyReport(response?.payload?.results);
   if (!report) return { ready: false };
-  return { ready: true, filename: report.FILENAME, ...statusAmounts(report) };
+  const madeAt = settledAt(report.CRT_DATETIME);
+  if (madeAt && now - madeAt < BUFFER_MS) return { ready: false };
+  return { ready: true, filename: report.FILENAME, filepath: report.PATH, ...statusAmounts(report) };
 }
 
 const amountsText = ({ payAmt, rejAmt }) => `paid ${payAmt ?? 'not given'}, rejected ${rejAmt ?? 'not given'}`;
 
+// The CSR is downloaded first: a failed download leaves the case at CLAIM_CREATED for the next run.
 async function persistApproval(caseRecord, approval) {
+  const { csrFilePath } = await downloadAndStore(caseRecord, approval);
   await sequelize.transaction(async (transaction) => {
     const [moved] = await Case.update(
       { currentStatus: 'CLAIM_APPROVED', payAmt: approval.payAmt, rejAmt: approval.rejAmt },
@@ -39,8 +54,11 @@ async function persistApproval(caseRecord, approval) {
       blockName: BLOCK_NAME,
       prevStatus: 'CLAIM_CREATED',
       newStatus: 'CLAIM_APPROVED',
-      message: `Claim ${caseRecord.claimNo} approved in IAS (${approval.filename}): ${amountsText(approval)}`,
+      message: `Claim ${caseRecord.claimNo} approved in IAS (${approval.filename}): ${amountsText(approval)}. CSR downloaded to ${csrFilePath}`,
     }, { transaction });
+    await queueDedupedTask(transaction, {
+      caseId: caseRecord.id, taskType: 'CSR_REPORT', dedupeKey: approval.filename, payload: { csrFilePath, claimNo: caseRecord.claimNo },
+    });
   });
 }
 

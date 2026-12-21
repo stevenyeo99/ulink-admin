@@ -8,6 +8,7 @@ const { openRequests } = require('../case-requests/requests');
 const { getSettings } = require('../settings/settings');
 const { reviewNeeded } = require('../ias-claim-preparation/preparationReview');
 const { amountOnly } = require('../document-checking/holdForReview');
+const { OVERRIDE_AREAS } = require('../case-override/override');
 
 // api-claim-preparation: API case workflow job (docs/imp/day1/api-case-workflow.md section 6.6).
 //
@@ -60,9 +61,9 @@ async function processCase({ caseRecord, input }) {
   const claim = input['api-claim-intake'];
   const { extractedFields, recognizedType } = input['api-claim-recognition'];
   const documentCheck = input['api-document-checking'];
-  // A person overrode a held document check (API_DOCUMENTS_REVIEW → API_DOCUMENTS_VERIFIED): the documents are fine.
-  // A reviewer's own line still open (SYSTEM_4 E4-28): not complete, whatever an earlier override said.
-  const documentsComplete = (documentCheck.outcome === 'DOCUMENT_CHECKED' || input['case-override']?.from === 'API_DOCUMENTS_REVIEW')
+  // A person overrode the document check (API_DOCUMENTS_REVIEW, or API_REQUEST_REVIEW after a reply without files):
+  // the documents are fine. A reviewer's own line still open (SYSTEM_4 E4-28): not complete, whatever an override said.
+  const documentsComplete = (documentCheck.outcome === 'DOCUMENT_CHECKED' || OVERRIDE_AREAS[input['case-override']?.from] === 'documents')
     && (await openRequests(caseRecord.id)).length === 0;
   // The console's own submissions plus our case-page uploads (api-material-download never downloads those).
   const { barcode, ...suppBarcodes } = barcodeFields([...input['api-material-download'].documents, ...(input['api-console-barcode']?.barcodes || [])]);

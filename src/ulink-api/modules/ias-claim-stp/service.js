@@ -66,6 +66,7 @@ async function writeToCsrRoot(key, bytes) {
   return fullPath;
 }
 
+// report: { filepath, filename } of the IAS settlement row. Also the non-STP approval jobs' download.
 async function downloadAndStore(caseRecord, report) {
   const bytes = await downloadFile({ filepath: report.filepath, filename: report.filename });
   const destKey = csrDestination({ now: new Date(), claimNo: caseRecord.claimNo, filename: report.filename });
@@ -132,4 +133,4 @@ async function run() {
   return { processed, pending, errors };
 }
 
-module.exports = { run, checkClaimStatus, findReadyReport, buildFromDatetime, csrDestination };
+module.exports = { run, checkClaimStatus, findReadyReport, buildFromDatetime, csrDestination, downloadAndStore };
