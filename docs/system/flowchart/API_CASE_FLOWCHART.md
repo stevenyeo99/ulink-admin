@@ -38,6 +38,7 @@ flowchart TD
   RQ -.-> E11[/Team: draft request for review<br/>Freshdesk: draft note if the case has a ticket/]:::mail
   RQ -->|person releases: no images| ND{{API_NO_DOCUMENTS}}:::stop
   RQ -->|person releases: a reminder| S
+  RQ -->|override: the reply is enough| F
   RQ -->|case-page upload| UP
   ND -.-> E1[/Customer: missing documents/]:::mail
   ND -->|case-page upload| UP
@@ -102,7 +103,7 @@ flowchart TD
 
 | Stop | Why the case waits | What the person can do | Switch |
 |---|---|---|---|
-| `API_REQUEST_REVIEW` | A request to the customer waits for a person: the IAS console had no images 2 hours after the claim came, or the customer replied without new documents. | Read the draft, then release it on the case page (a comment is required). The case goes back to `API_NO_DOCUMENTS` or `API_CLAIM_SUSPENDED`. Or upload on the case page. | None |
+| `API_REQUEST_REVIEW` | A request to the customer waits for a person: the IAS console had no images 2 hours after the claim came, or the customer replied without new documents. | Read the draft, then release it on the case page (a comment is required). The case goes back to `API_NO_DOCUMENTS` or `API_CLAIM_SUSPENDED`. Or upload on the case page. After a reply without new documents to a suspended claim, a person can also override if the reply is enough: the claim is revised without suspense. | None |
 | `API_NO_DOCUMENTS` | The IAS console has no images for the claim, and a person released the request to the customer. | Upload on the case page, or wait. Console watch checks every run. | None |
 | `API_MANUAL_REVIEW` | The documents are too long for the AI, or its answer did not match the claim schema. | Handle the claim by hand. | None |
 | `API_BENEFIT_REVIEW` | The AI was not sure of a voucher's benefit head (switch `holdUnsureBenefit`). | Choose the head from the member's plan on the *Choose the benefit* panel, and correct a misread amount. The member check runs again and checks the balance. | None |

@@ -17,6 +17,9 @@ const OVERRIDE_TARGETS = {
   API_DOCUMENTS_REVIEW: 'API_DOCUMENTS_VERIFIED', // API: held document check → revision with documents complete
   DOCUMENTS_UNSURE: 'MEMBER_VERIFIED', // email: passed but the AI unsure, a person confirmed → "checks passed"
   API_DOCUMENTS_UNSURE: 'API_DOCUMENTS_VERIFIED', // API: same → revision with documents complete
+  // API: the member replied without files to a suspended claim, and a person finds the reply enough (owner, 2026-12-21)
+  // → revision without suspense. Only after a suspended claim: see overrideCheck.
+  API_REQUEST_REVIEW: 'API_DOCUMENTS_VERIFIED',
 };
 
 // Which check an override of each status skips — matches the assessment summary's `area`, so the
@@ -29,6 +32,7 @@ const OVERRIDE_AREAS = {
   API_DOCUMENTS_REVIEW: 'documents',
   DOCUMENTS_UNSURE: 'documents',
   API_DOCUMENTS_UNSURE: 'documents',
+  API_REQUEST_REVIEW: 'documents',
 };
 
 // Why the reviewer thinks the check was wrong — one click, and the start of the AI accuracy data.
@@ -63,6 +67,10 @@ function overrideCheck(status, fields = {}) {
   // there is nothing to build it from, so letting it through would only fail later.
   if (fields.memberVerifyResult?.reasonCode === 'MEMBER_NOT_FOUND') {
     return { allowed: false, reason: 'The member was not found in IAS, so there is no IAS record to build the claim from. Fix it in IAS first; the member check then passes by itself.' };
+  }
+  // A held request with no documents at all (no console images) has nothing to pass: only the release.
+  if (status === 'API_REQUEST_REVIEW' && fields.heldRequest?.releaseTo !== 'API_CLAIM_SUSPENDED') {
+    return { allowed: false, reason: 'The case has no documents yet, so there is nothing to pass. Send the request to the customer.' };
   }
   return { allowed: true, target };
 }

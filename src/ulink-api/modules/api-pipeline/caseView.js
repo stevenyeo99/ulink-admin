@@ -58,7 +58,8 @@ function apiCaseView(steps) {
   // A request to the customer held for a person (API_REQUEST_REVIEW, owner 2026-12-14): the newest step that holds one.
   const held = [...steps].filter((s) => s.status === 'DONE' && s.output?.heldEmail && HOLDS_REQUEST.includes(s.job))
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
-  if (held) view.heldRequest = { issues: held.output.heldEmail.payload?.issues || [], heldFor: held.output.email?.payload?.held || [] };
+  // releaseTo: where the release returns the case (API_CLAIM_SUSPENDED or API_NO_DOCUMENTS), which says if it has documents.
+  if (held) view.heldRequest = { issues: held.output.heldEmail.payload?.issues || [], heldFor: held.output.email?.payload?.held || [], releaseTo: held.output.releaseTo ?? null };
   const saved = latestDone.get('preparation-review');
   const previewAt = lastRun.get('api-document-checking');
   if (saved && previewAt && saved.at > previewAt) view.preparationChoice = stillApplies(saved.output, view);

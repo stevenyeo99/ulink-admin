@@ -45,8 +45,10 @@ export function CaseOverridePanel({
     },
   });
 
-  // A request to the customer alone waits for a person (API_REQUEST_REVIEW, owner 2026-12-14): send it is the one action.
-  if (caseRecord.currentStatus === 'API_REQUEST_REVIEW') {
+  // A request to the customer alone waits for a person (API_REQUEST_REVIEW, owner 2026-12-14): send it is the one action,
+  // unless the member replied without files to a suspended claim: then the override passes it (owner, 2026-12-21).
+  const requestOnly = caseRecord.currentStatus === 'API_REQUEST_REVIEW';
+  if (requestOnly && !override.allowed) {
     return heldActions && (
       <section className="mb-6 rounded-xl2 border border-ulink-orange/25 bg-white/80 p-5 shadow-glass backdrop-blur-xl">
         <HeldEmailActions caseRecord={caseRecord} onSaved={onSaved} />
@@ -66,7 +68,7 @@ export function CaseOverridePanel({
 
   const isMemberCheck = caseRecord.currentStatus.endsWith('MEMBER_REVIEW_REQUIRED');
   // Every request to the customer waits for a person (owner, 2026-12-14): the customer hasn't been emailed.
-  const isHeld = caseRecord.currentStatus.endsWith('DOCUMENTS_REVIEW');
+  const isHeld = caseRecord.currentStatus.endsWith('DOCUMENTS_REVIEW') || requestOnly;
   // Passed, but the AI was unsure (SYSTEM_4 E4-09): the person confirms what the AI read, rather than overriding it.
   const isUnsurePass = caseRecord.currentStatus.endsWith('DOCUMENTS_UNSURE');
   const action = isUnsurePass ? 'Confirm and continue' : 'Override and continue';
@@ -83,7 +85,7 @@ export function CaseOverridePanel({
   const Wrap = startClosed ? 'details' : 'section';
   return (
     <Wrap className="mb-6 rounded-xl2 border border-ulink-orange/25 bg-white/80 p-5 shadow-glass backdrop-blur-xl">
-      {isHeld && heldActions && <HeldEmailActions caseRecord={caseRecord} onSaved={onSaved} />}
+      {isHeld && heldActions && <HeldEmailActions caseRecord={caseRecord} onSaved={onSaved} canPass />}
       {startClosed ? <summary className="cursor-pointer text-sm font-semibold text-slate-800">{action} (the whole {checkName})</summary> : <h2 className="text-sm font-semibold text-slate-800">{action}</h2>}
       <p className="mb-4 mt-1 text-sm text-slate-600">
         {isUnsurePass
@@ -194,9 +196,10 @@ export function CaseOverridePanel({
  * The customer has NOT been asked yet: every request to the customer for documents waits for a person (owner,
  * 2026-12-14). At a document check (DOCUMENTS_REVIEW), documentsHeldFor says why; if the documents really are missing,
  * this sends the request the check prepared, and if they are fine, the override below is the other choice. An API
- * request alone (API_REQUEST_REVIEW: no documents, or a reminder) has only this action.
+ * request alone (API_REQUEST_REVIEW) has only this action, except a reminder after a suspended claim, which the override
+ * can pass (canPass, owner 2026-12-21).
  */
-function HeldEmailActions({ caseRecord, onSaved }: { caseRecord: CaseDetail; onSaved?: (message: string) => void }) {
+function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord: CaseDetail; onSaved?: (message: string) => void; canPass?: boolean }) {
   const caseId = caseRecord.id;
   const queryClient = useQueryClient();
   const requestOnly = caseRecord.currentStatus === 'API_REQUEST_REVIEW';
@@ -218,7 +221,9 @@ function HeldEmailActions({ caseRecord, onSaved }: { caseRecord: CaseDetail; onS
       </p>
       {missing.length > 0 && <p className="mt-1 text-sm text-slate-700">Missing: {missing.join('; ')}.</p>}
       <p className="mb-3 mt-1 text-sm text-slate-600">
-        {requestOnly ? 'Read the request, then send it to the customer.' : 'Look at the documents: if they really are missing, send the request; if they are fine, override the check instead.'}
+        {!requestOnly ? 'Look at the documents: if they really are missing, send the request; if they are fine, override the check instead.'
+          : canPass ? "Read the customer's reply: if documents are still missing, send the request again; if the reply is enough, override the check instead."
+          : 'Read the request, then send it to the customer.'}
       </p>
       <label className="mb-3 block">
         <span className="mb-1 block text-sm font-medium text-slate-700">What did you check?</span>

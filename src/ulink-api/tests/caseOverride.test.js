@@ -39,6 +39,12 @@ describe('which cases can be overridden', () => {
     const notFound = overrideCheck('MEMBER_REVIEW_REQUIRED', { memberVerifyResult: { reasonCode: 'MEMBER_NOT_FOUND' } });
     expect(notFound).toMatchObject({ allowed: false, reason: expect.stringContaining('not found in IAS') });
   });
+
+  it('passes a held reminder after a suspended claim (reply without files), never one with no documents (owner, 2026-12-21)', () => {
+    expect(overrideCheck('API_REQUEST_REVIEW', { heldRequest: { releaseTo: 'API_CLAIM_SUSPENDED' } })).toEqual({ allowed: true, target: 'API_DOCUMENTS_VERIFIED' });
+    expect(overrideCheck('API_REQUEST_REVIEW', { heldRequest: { releaseTo: 'API_NO_DOCUMENTS' } })).toMatchObject({ allowed: false, reason: expect.stringContaining('no documents yet') });
+    expect(overrideCheck('API_REQUEST_REVIEW', {})).toMatchObject({ allowed: false });
+  });
 });
 
 describe('POST /api/cases/:id/override', () => {
