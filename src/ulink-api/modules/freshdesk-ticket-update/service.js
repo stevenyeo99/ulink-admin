@@ -90,9 +90,15 @@ const FIELDS = {
   cf_approved_claim_amount: (c) => rounded(c.payAmt),
   cf_claim_submitted_date: (c, facts) => dateOf(facts.receivedAt),
   cf_complete_claim_date: (c, facts) => dateOf(facts.completedAt),
+  // The benefit type sent to IAS, not the document check's guess, which missed a dental claim (claim 2612220001; owner,
+  // 2026-12-22). Empty until IAS answered. One dental or vision voucher is enough; None
+  // only when every voucher has another type (an unsure pick goes to IAS with no type: unknown, so empty).
   cf_dental_or_vision: (c) => {
-    const item = (c.documentCheckResult?.checklist || []).find((i) => i?.code === 'BENEFIT_TYPE');
-    return item ? DENTAL_OR_VISION[item.benefitType?.code] || 'None' : null;
+    if (!c.iasClaimResult || !c.iasClaimPayload) return null;
+    const types = (c.iasClaimPayload.Items || []).map((item) => item.BenefitType);
+    const found = types.find((type) => DENTAL_OR_VISION[type]);
+    if (found) return DENTAL_OR_VISION[found];
+    return types.length && types.every(Boolean) ? 'None' : null;
   },
   cf_no_of_documents: (c) => c.consoleUploadResult?.pageCount,
   cf_claims_uploaded_date: (c) => dateOf(c.consoleUploadResult?.completedAt),

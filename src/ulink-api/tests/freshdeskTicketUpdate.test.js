@@ -10,7 +10,7 @@ const extractedFields = {
   claimant: { claimant_name: 'Mg Mg' },
   bank: { bank_name: 'KBZ', bank_account_name: 'Mg Mg', bank_account_number: '123' },
 };
-const benefit = (code) => ({ checklist: [{ code: 'BENEFIT_TYPE', benefitType: { code } }] });
+const submitted = (...types) => ({ iasClaimPayload: { Items: types.map((BenefitType) => ({ BenefitType })) }, iasClaimResult: { ok: true } });
 const caseAt = (currentStatus, more = {}) => ({ currentStatus, extractedFields, ...more });
 // 2026-12-01T18:00Z is 2026-12-02 00:30 in Myanmar (UTC+6:30).
 const facts = { receivedAt: new Date('2026-12-01T18:00:00Z'), completedAt: new Date('2026-12-03T02:00:00Z') };
@@ -76,7 +76,7 @@ it('fills each field once its source has a value', () => {
   });
 
   const created = ticketUpdateFor(caseAt('CLAIM_CREATED', {
-    documentCheckResult: benefit('DT'),
+    ...submitted('DT'),
     consoleUploadResult: { pageCount: 7, completedAt: '2026-12-03T03:00:00Z' },
     claimNo: 'CL-9',
   }), facts).fields;
@@ -126,9 +126,20 @@ it('sets JD2-Rejected when IAS paid nothing, STP or non-STP, email or API', () =
   expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { payAmt: 0 })).status).toBeNull();
 });
 
-it('writes None for a benefit type that is not dental or vision', () => {
-  expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { documentCheckResult: benefit('VS') })).fields.cf_dental_or_vision).toBe('Vision Claim');
-  expect(ticketUpdateFor(caseAt('MEMBER_VERIFIED', { documentCheckResult: benefit('OP') })).fields.cf_dental_or_vision).toBe('None');
+it('takes Dental or Vision from the claim submitted to IAS, never from the document check', () => {
+  const field = (more) => ticketUpdateFor(caseAt('CLAIM_CREATED', more)).fields.cf_dental_or_vision;
+  // Claim 2612220001: the document check said OP, the claim went to IAS as DT.
+  const documentCheckResult = { checklist: [{ code: 'BENEFIT_TYPE', benefitType: { code: 'OP' } }] };
+  expect(field({ documentCheckResult, ...submitted('DT') })).toBe('Dental Claim');
+  expect(field(submitted('VS'))).toBe('Vision Claim');
+  expect(field(submitted('OP', 'DT'))).toBe('Dental Claim');
+  expect(field(submitted('OP'))).toBe('None');
+  expect(field(submitted('OP', null))).toBeNull(); // an unsure pick is sent with no type: unknown, not None
+  expect(field(submitted(null, 'VS'))).toBe('Vision Claim');
+  expect(field(submitted())).toBeNull();
+  expect(field({ documentCheckResult })).toBeNull();
+  expect(field({ ...submitted('DT'), iasClaimResult: null })).toBeNull(); // prepared, not submitted yet
+  expect(ticketUpdateFor({ ...caseAt('API_CLAIM_REVISED', submitted('DT')), source: 'API', recognizedType: 'x' }).fields.cf_dental_or_vision).toBe('Dental Claim');
 });
 
 describe('an API case with a ticket (API_TICKET_PLAN.md Phase 2)', () => {

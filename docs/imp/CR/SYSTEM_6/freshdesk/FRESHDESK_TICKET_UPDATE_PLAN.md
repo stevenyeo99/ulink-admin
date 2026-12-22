@@ -88,7 +88,7 @@ Custom fields. A field is sent when its source has a value. An empty source send
 | `cf_approved_claim_amount` | STP case only (`Case.isStp` true): `iasClaimResult.payload.totalApprovedAmt`, the IAS claim submit answer, rounded. Non-STP: empty | claim creation |
 | `cf_claim_submitted_date` | received date of the ticket's first email | email intake |
 | `cf_complete_claim_date` | date of the first case event to `MEMBER_VERIFIED` (all document checks passed, or a person confirmed them) | document checking |
-| `cf_dental_or_vision` | benefit type of the document check (`benefitTypeCheck` in `modules/document-checking/checklist.js`): DT is Dental Claim, VS is Vision Claim, any other is None | document checking |
+| `cf_dental_or_vision` | benefit type of the claim submitted to IAS (`Items[].BenefitType` in `iasClaimPayload`): DT is Dental Claim, VS is Vision Claim, any other is None. A voucher with no type leaves the field empty. Changed 2026-12-22 (owner): it was the document check's benefit type | IAS claim creation (API: claim revision) |
 | `cf_no_of_documents` | `consoleUploadResult.pageCount`, the pages of the merged PDF | console upload |
 | `cf_claims_uploaded_date` | console upload date | console upload |
 | `cf_case_uploaded_by` | "STPAI" | console upload |
