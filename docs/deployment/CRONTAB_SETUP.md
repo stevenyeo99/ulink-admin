@@ -9,7 +9,7 @@ Cron runs the two ulink-api pipelines and their two review lanes on a schedule. 
 | **API cases** | `POST http://127.0.0.1:<port>/api/jobs/api-pipeline/run` | at :07 and :37 (every 30 min, offset from email) |
 | Email review lane (retry) | `POST http://127.0.0.1:<port>/api/jobs/review-pipeline/run` | every 3 min (`*/3`) |
 | API review lane (retry) | `POST http://127.0.0.1:<port>/api/jobs/api-review-pipeline/run` | every 3 min (`1-59/3`, offset from email) |
-| Claim approval (non-STP, email and API) | `POST http://127.0.0.1:<port>/api/jobs/ias-claim-approval/run` | at :17 and :47 (every 30 min) |
+| Claim approval (non-STP, email and API) | `POST http://127.0.0.1:<port>/api/jobs/ias-claim-approval/run` | UAT: every 5 min (`2-59/5`). Prod: every 10 min (`2-59/10`), because each run calls IAS once per waiting claim |
 
 The claim approval job is not part of a pipeline. It asks IAS whether JD3 approved each waiting non-STP claim, and
 saves the paid and rejected amounts (`PAY_AMT`, `REJ_AMT`). It makes one IAS call for each waiting claim.
@@ -55,8 +55,8 @@ cat > ~/uat/crontab.txt <<'EOF'
 # Review lanes (SYSTEM_5): retry decided cases every 3 min, email and API one minute apart.
 */3 * * * *    curl -fsS -m 30 -X POST http://127.0.0.1:3088/api/jobs/review-pipeline/run     >/dev/null 2>>/home/ulinkai/uat/cron-errors.log
 1-59/3 * * * * curl -fsS -m 30 -X POST http://127.0.0.1:3088/api/jobs/api-review-pipeline/run >/dev/null 2>>/home/ulinkai/uat/cron-errors.log
-# Claim approval: non-STP claims approved by JD3 in IAS (PAY_AMT, REJ_AMT), at :17 and :47.
-17,47 * * * *  curl -fsS -m 30 -X POST http://127.0.0.1:3088/api/jobs/ias-claim-approval/run >/dev/null 2>>/home/ulinkai/uat/cron-errors.log
+# Claim approval: non-STP claims approved by JD3 in IAS (PAY_AMT, REJ_AMT), every 5 min from :02.
+2-59/5 * * * * curl -fsS -m 30 -X POST http://127.0.0.1:3088/api/jobs/ias-claim-approval/run >/dev/null 2>>/home/ulinkai/uat/cron-errors.log
 EOF
 cat ~/uat/crontab.txt
 ```
@@ -119,7 +119,7 @@ Add prod's five lines to the same file and reinstall — port **3089**, its own 
 7,37 * * * *  curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/api-pipeline/run >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
 */3 * * * *    curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/review-pipeline/run     >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
 1-59/3 * * * * curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/api-review-pipeline/run >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
-17,47 * * * *  curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/ias-claim-approval/run >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
+2-59/10 * * * * curl -fsS -m 30 -X POST http://127.0.0.1:3089/api/jobs/ias-claim-approval/run >/dev/null 2>>/home/ulinkai/prod/cron-errors.log
 ```
 
 Keep both environments' lines in one file (`~/uat/crontab.txt`, or rename it `~/crontab.txt`) — `crontab <file>`

@@ -36,6 +36,42 @@ describe('findReadyReport', () => {
   it('returns null for a non-array input', () => {
     expect(findReadyReport(undefined)).toBeNull();
   });
+
+  // Real IAS answer for claim 2605110018 (2026-12-22): JD3 rejected it, set it back to pending, and later paid it in full.
+  describe('a claim set back to pending after the first approval', () => {
+    const row = (status, time, file = '', pay = '') => ({ SCMA_OID_CL_STATUS: `CL_STATUS_${status}`, CRT_DATETIME: `12222026_${time}`, FILENAME: file, PATH: file && '/AYAS/', PAY_AMT: pay });
+    const history = [
+      row('NC', '15:32'), row('RA', '15:39'),
+      row('FC', '15:41', '', 0), row('FC', '15:41', 'CSR_CC_02.pdf', 0), row('PV', '15:41'),
+      row('FC', '15:43', '', 0), row('PV', '15:50'),
+      row('FC', '15:50', '', 66000), row('FC', '15:50', 'CSR_CC_03.pdf', 66000),
+    ];
+    const pickedAfter = (count) => findReadyReport(history.slice(0, count))?.FILENAME ?? null;
+
+    it('uses the report only while the claim stands approved', () => {
+      expect(pickedAfter(4)).toBe('CSR_CC_02.pdf');
+      expect(pickedAfter(5)).toBeNull(); // pending again
+      expect(pickedAfter(6)).toBeNull(); // approved again, its report not made yet
+      expect(pickedAfter(7)).toBeNull(); // pending again
+      expect(pickedAfter(8)).toBeNull();
+      expect(findReadyReport(history)).toMatchObject({ FILENAME: 'CSR_CC_03.pdf', PAY_AMT: 66000 });
+    });
+
+    it('keeps the order of IAS when a time is missing, so a reset still counts', () => {
+      expect(findReadyReport([...history, { ...row('PV', ''), CRT_DATETIME: '' }])).toBeNull();
+    });
+
+    it('takes only a CSR file, not another document of the claim', () => {
+      expect(findReadyReport([...history, row('FC', '15:51', 'LETTER_01.pdf')])?.FILENAME).toBe('CSR_CC_03.pdf');
+    });
+
+    it('goes by the time of the rows, not the order IAS lists them in, across a new year too', () => {
+      const late = history.slice(5);
+      expect(findReadyReport([...late, ...history.slice(0, 5)])?.FILENAME).toBe('CSR_CC_03.pdf');
+      const newYear = { ...row('PV', '09:00'), CRT_DATETIME: '01022027_09:00' };
+      expect(findReadyReport([newYear, ...history])).toBeNull();
+    });
+  });
 });
 
 describe('buildFromDatetime', () => {

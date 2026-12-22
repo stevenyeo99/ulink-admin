@@ -30,11 +30,20 @@ function buildFromDatetime(now) {
   return `${mm}${dd}${yyyy}_00:00`;
 }
 
-// Pure — no I/O. Finds the one results[] row that means "the settlement report exists",
-// per this file's READY_STATUS comment above.
+// A row's CRT_DATETIME ("01162026_14:06") as sortable text (year first); '' when IAS sends another shape.
+const crtKey = (row) => String(row?.CRT_DATETIME ?? '').replace(/^(\d{4})(\d{4})_(\d{2}:\d{2})$|^.*$/s, (m, day, year, time) => (day ? `${year}${day}_${time}` : ''));
+
+// Pure — no I/O. The settlement report row of the claim as it stands now, or null. A person can set an approved claim
+// back to pending in IAS (CL_STATUS_PV) and decide again, and IAS keeps the old rows (claim 2605110018, 2026-12-22):
+// the latest row must be READY_STATUS, and only a report made since the last other status counts. A new decision whose
+// report IAS has not made yet waits; the old report is never used. Rows of the same minute keep IAS's order; IAS can
+// list the report before the READY_STATUS row without a file (the sample named above), so the file is looked for in
+// all the rows of the last decision, not in the last row only. A time that cannot be read: IAS's order for all rows.
 function findReadyReport(results) {
   if (!Array.isArray(results)) return null;
-  return results.find((row) => row?.SCMA_OID_CL_STATUS === READY_STATUS && row?.FILENAME && row?.PATH) ?? null;
+  const rows = results.every(crtKey) ? [...results].sort((a, b) => crtKey(a).localeCompare(crtKey(b))) : results;
+  const lastOpen = rows.findLastIndex((row) => row?.SCMA_OID_CL_STATUS !== READY_STATUS);
+  return rows.slice(lastOpen + 1).findLast((row) => /^CSR/i.test(row?.FILENAME ?? '') && row?.PATH) ?? null;
 }
 
 /**

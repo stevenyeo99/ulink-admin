@@ -116,3 +116,16 @@ describe('the CSR email after JD3', () => {
     expect(result.output.email).toEqual({ taskType: 'CSR_REPORT', audience: 'customer', payload: { csrFilePath: '/csr/CL-9/CSR_CC_02_1.pdf', claimNo: 'CL-9' }, dedupeKey: 'CSR_CC_02_1.pdf' });
   });
 });
+
+it('waits 5 minutes from the latest decision, and starts again after a reset to pending', async () => {
+  const at = (row, time) => ({ ...row, CRT_DATETIME: `12222026_${time}` });
+  const now = (h, m) => new Date(2026, 11, 22, h, m);
+  const check = (time) => approval.checkApproval({ claimNo: 'CL-1', since: emailCase.createdAt }, time);
+  const first = [at(settled, '15:41'), at(pending, '15:50')];
+  getClaimStatus.mockResolvedValue(answer(...first));
+  expect(await check(now(16, 30))).toEqual({ ready: false }); // pending again: the old approval never counts
+
+  getClaimStatus.mockResolvedValue(answer(...first, at({ ...settled, FILENAME: 'CSR_CC_03_1.pdf', PAY_AMT: 1880, REJ_AMT: 0 }, '16:31')));
+  expect(await check(now(16, 35))).toEqual({ ready: false });
+  expect(await check(now(16, 36))).toMatchObject({ ready: true, filename: 'CSR_CC_03_1.pdf', payAmt: 1880, rejAmt: 0 });
+});
