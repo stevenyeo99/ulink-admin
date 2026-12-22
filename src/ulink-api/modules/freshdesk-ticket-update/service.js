@@ -44,7 +44,7 @@ const API_TICKET_STATUS = {
 
 // IAS paid nothing (payAmt 0): a full rejection, in place of the status above. STP: from the submit or revise answer;
 // non-STP: from Get Claim Status once JD3 decided (owner, 2026-12-21). No amount yet (null) keeps the status above.
-const REJECTED = 'JD2-Rejected';
+const REJECTED = 'JD3-Rejected';
 
 // Before recognition, or not a claim: the ticket gets no type and no fields.
 // An API case is not a claim yet until recognition read it (no recognizedType): API_REQUEST_REVIEW and API_NO_DOCUMENTS

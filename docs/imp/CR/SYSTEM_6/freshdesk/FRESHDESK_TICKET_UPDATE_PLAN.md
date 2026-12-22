@@ -45,7 +45,7 @@ You set up an account with `src/ulink-api/scripts/freshdeskSetup.js`. It reads t
 | Case Approved By | `cf_case_approved_by` | dropdown: STPAI | 68000850120 |
 | Dental or Vision | `cf_dental_or_vision` | dropdown: Dental Claim, Vision Claim, None | 68000850121 |
 
-Statuses added on the trial: JD1-Pending Doc (8, SLA timer stops), JD2-Voided (9), JD2-Pending Approval (10), JD3-Approved (11). JD2-Rejected was added on 2026-12-21 (SLA timer runs). Open (2) is the Freshdesk default. Type choice added: Claim Submission (12). Status numbers differ per account, so the code finds a status by its name.
+Statuses added on the trial: JD1-Pending Doc (8, SLA timer stops), JD2-Voided (9), JD2-Pending Approval (10), JD3-Approved (11). JD2-Rejected was added on 2026-12-21 (SLA timer runs). JD3-Rejected replaces it from 2026-12-22 and must be added to the trial. Open (2) is the Freshdesk default. Type choice added: Claim Submission (12). Status numbers differ per account, so the code finds a status by its name.
 
 Production check (2026-12-14, live production field list): all 20 fields, the 4 statuses and the Claim Submission type exist in production with the same keys and choice text. Policy Holder Name is `cf_member_name` on both accounts. Only gap: production needs the STPAI choice in the three "By" dropdowns. VD adds it by hand, or `node --env-file=.env.prod scripts/freshdeskSetup.js` adds it (dry run first, `--apply` only with ULINK approval). Production also makes several fields required for agents (for example Console Barcode, LOG Amount), and the trial does not.
 
@@ -64,7 +64,7 @@ Status of the ticket, from the case `currentStatus`:
 | `CLAIM_CREATED` | JD2-Pending Approval |
 | `CSR_SENT` | JD3-Approved |
 | `CLAIM_APPROVED` (non-STP, JD3 approved it in IAS) | JD3-Approved |
-| A status above, when IAS paid 0 (`Case.payAmt` 0: STP from the submit answer, non-STP from Get Claim Status) | JD2-Rejected (owner, 2026-12-21) |
+| A status above, when IAS paid 0 (`Case.payAmt` 0: STP from the submit answer, non-STP from Get Claim Status) | JD3-Rejected (owner, 2026-12-22; JD2-Rejected before) |
 | Every other status | No update. The step does not touch the status. |
 
 Freshdesk sets Open on a new ticket, and the step never sets Open. So when a member replies with the missing documents, the ticket stays at JD1-Pending Doc until the case reaches the next status in the table, unless a Freshdesk automation reopens it. In production, the step also leaves the statuses that Ops set between these four.
