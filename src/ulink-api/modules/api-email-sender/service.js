@@ -234,7 +234,7 @@ async function send(request) {
       messageId,
       inReplyTo: replyTo?.messageId || null,
       referencesHeader: [replyTo?.referencesHeader, replyTo?.messageId].filter(Boolean).join(' ') || null,
-      fromAddr: config.smtp.fromAddr,
+      fromAddr: sender === imapSmtpChannel ? config.smtp.user : config.smtp.fromAddr,
       toAddr: to,
       ccAddr: cc,
       subject,

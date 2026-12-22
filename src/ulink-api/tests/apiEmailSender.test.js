@@ -6,7 +6,7 @@
 jest.mock('../config', () => ({
   apiEmail: { customerEmail: 'customer@test', batchLimit: 20 },
   emailSender: { internalReviewEmail: 'ops@test' },
-  smtp: { fromAddr: 'claims@test' },
+  smtp: { user: 'mailbox@test', fromAddr: 'claims@test' },
   channel: { driver: 'imap' },
 }));
 jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn(async () => ({ apiMemberOwnEmail: false })) }));
@@ -302,12 +302,14 @@ describe('the settlement report on Freshdesk (owner, 2026-12-21)', () => {
     const [submission, reply, sender] = sendReply.mock.calls[0];
     expect([submission.messageId, reply.to, reply.internal, sender]).toEqual(['fd-ticket:7', 'customer@test', undefined, 'channel']);
     expect(reply.attachments).toEqual([expect.objectContaining({ path: '/csr/CSR-1.pdf' })]);
+    expect(state.messages.at(-1).fromAddr).toBe('claims@test');
   });
 
   it('goes by SMTP and opens no ticket when the case has none', async () => {
     state.requests.push(csr());
     await run();
     expect(sendReply.mock.calls.map((c) => c[2])).toEqual(['smtp']);
+    expect(state.messages.at(-1).fromAddr).toBe('mailbox@test'); // the real SMTP sender, not the Freshdesk address
   });
 });
 

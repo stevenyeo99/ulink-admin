@@ -87,7 +87,10 @@ async function sendReply(submission, reply) {
   const references = [submission.references, submission.messageId].filter(Boolean).join(' ');
 
   const info = await getTransporter().sendMail({
-    from: config.smtp.fromAddr,
+    // Always the login mailbox: SMTP_FROM can be the Freshdesk support address, and receivers refuse that domain from
+    // any server but Freshdesk (DMARC reject, UAT 2026-12-22). Replies still go to SMTP_FROM.
+    from: config.smtp.user,
+    replyTo: config.smtp.fromAddr,
     to: reply.to || submission.from,
     cc: reply.cc || undefined,
     subject: reply.subject || (submission.subject ? `Re: ${submission.subject}` : undefined),
