@@ -79,7 +79,7 @@ it("builds the email flow's payload from the earlier outputs, then the revision 
         suppBarcode5: null,
         isValidation: 'N',
         isCSR: 'N',
-        isSuspense: 'N',
+        isSuspense: 'Y',
       },
     },
   });
@@ -105,7 +105,7 @@ describe('apiFlags (confirmed rules)', () => {
   it.each([
     ['STP, documents complete', { isStp: true, documentsComplete: true }, { isValidation: 'Y', isCSR: 'Y', isSuspense: 'N' }],
     ['non-STP, documents missing', { isStp: false, documentsComplete: false }, { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y' }],
-    ['non-STP, documents complete', { isStp: false, documentsComplete: true }, { isValidation: 'N', isCSR: 'N', isSuspense: 'N' }],
+    ['non-STP, documents complete', { isStp: false, documentsComplete: true }, { isValidation: 'N', isCSR: 'N', isSuspense: 'Y' }],
     ['STP, documents missing (suspense wins)', { isStp: true, documentsComplete: false }, { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y' }],
   ])('%s', (_label, args, expected) => {
     expect(apiFlags(args)).toEqual(expected);
@@ -164,11 +164,11 @@ it("a reviewer's own line still open: the revision is suspended, even after an e
   expect(result.output.payload.isSuspense).toBe('Y');
 });
 
-it('a documents override lifts the suspense: a held check, or a reply without files (owner, 2026-12-21)', async () => {
-  checkCase.mockResolvedValue(prepared(false));
+it('a documents override counts as complete: a held check, or a reply without files (owner, 2026-12-21)', async () => {
+  checkCase.mockResolvedValue(prepared(true)); // STP: complete documents lift the suspense
   for (const from of ['API_DOCUMENTS_REVIEW', 'API_REQUEST_REVIEW']) {
     const result = await job.process({ caseRecord, input: { ...inputWith(failed), 'case-override': { from } } });
-    expect(result.output.payload.isSuspense).toBe('N');
+    expect(result.output).toMatchObject({ documentsComplete: true, payload: { isSuspense: 'N' } });
   }
   const member = await job.process({ caseRecord, input: { ...inputWith(failed), 'case-override': { from: 'API_MEMBER_REVIEW_REQUIRED' } } });
   expect(member.output.payload.isSuspense).toBe('Y');

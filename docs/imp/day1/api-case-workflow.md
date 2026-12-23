@@ -398,7 +398,7 @@ compares the fields):
   |---|---|---|---|
   | Documents missing (any amount, even STP) | Y | N | Y |
   | Documents complete, STP | Y | Y | N |
-  | Documents complete, non-STP | N | N | N |
+  | Documents complete, non-STP (`isSuspense` changed from N, owner 2026-12-23) | N | N | Y |
 
 ### 6.7 `api-claim-revision` (Phase 8, built 2026-09-24)
 
@@ -422,7 +422,7 @@ IAS answers like claim submission; handled like the email flow's `ias-claim-crea
 
 **Suspense round trip:** a customer reply with new documents on an `API_CLAIM_SUSPENDED` case restarts it
 (`api-reply-intake` → OCR → member → document check → preparation → revision). Once the documents pass, the next
-revision sends `isSuspense=N` and IAS lifts the suspense. Revising the same `claimNo` again is safe (confirmed).
+revision of an STP claim sends `isSuspense=N` and IAS lifts the suspense. A non-STP claim stays suspended (`isSuspense=Y`) and goes to JD3. Revising the same `claimNo` again is safe (confirmed).
 
 ### 6.8 `api-claim-stp` (Phase 9, built 2026-09-24)
 

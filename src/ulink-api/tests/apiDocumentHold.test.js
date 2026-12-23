@@ -80,7 +80,7 @@ it('claim preparation stops for a person while the amount check is open; the rev
   expect(result.output.claimPrepMeta.review).toMatchObject({ amount: true, diagnosis: false, vouchers: [] });
 });
 
-it('a held case a person overrode is revised as documents complete (no suspense)', async () => {
+it('a held case a person overrode is revised as documents complete (non-STP: still suspended for JD3)', async () => {
   iasPreparation.checkCase.mockResolvedValue({ payload: { Items: [] }, diagnosis: null, lines: [], isStp: false, claimPrepMeta: {} });
   const result = await preparationJob.process({
     caseRecord: { ...caseRecord, currentStatus: 'API_DOCUMENTS_VERIFIED' },
@@ -94,7 +94,7 @@ it('a held case a person overrode is revised as documents complete (no suspense)
     },
   });
   expect(result.output.documentsComplete).toBe(true);
-  expect(result.output.payload).toMatchObject({ isSuspense: 'N' });
+  expect(result.output.payload).toMatchObject({ isValidation: 'N', isSuspense: 'Y' });
   expect(preparationJob.optionalInputs).toContain('case-override');
 });
 

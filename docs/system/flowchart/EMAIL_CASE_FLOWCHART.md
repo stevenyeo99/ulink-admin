@@ -2,7 +2,7 @@
 
 This chart shows how an email case moves from a claim email in the mailbox to the IAS claim. It shows the pipeline jobs in order, the stops where a person decides, and the emails that go out. The source is `src/ulink-api/modules/pipeline/service.js` (`STEPS`) and the input and output statuses of each email job.
 
-Last checked against the code: 2026-12-15. Published copy: https://claude.ai/artifact/7P9o1eg88DDG3vn28foN43 (private, republish it from this file after each change).
+Last checked against the code: 2026-12-23. Published copy: https://claude.ai/artifact/7P9o1eg88DDG3vn28foN43 (private, republish it from this file after each change).
 
 Image: [EMAIL_CASE_FLOWCHART.svg](EMAIL_CASE_FLOWCHART.svg). A Claude Code hook renders it from the chart below after each save of this file (`.claude/hooks/render-api-flowchart.sh`). If you edit the file outside Claude Code, run `.claude/hooks/render-api-flowchart.sh --all`.
 
@@ -19,7 +19,7 @@ This part is for business users. The chart below has the detail.
 5. The system checks that every required document is there. If documents are missing, the system writes a request with the list, but it does not send it. A person goes through the list in the Review workspace: Mark OK on an item that is fine, and Ask the customer on an item that is really missing. The draft drops an item marked OK at once. The save then sends the request with the asked items only. The member gets the email at once, and the Freshdesk ticket moves to JD1-Pending Doc. When the member replies with the documents, the case starts again from step 2.
 6. The system uploads the documents to the IAS console.
 7. The system prepares the claim and creates it in IAS.
-8. A straight-through claim (STP) needs no person to approve it. For an STP claim, the system gets the settlement report from IAS and emails it to the member. Any other claim waits for a JD3 approver in IAS. A separate job, run by crontab, asks IAS about these claims. When JD3 approved a claim, the system saves the paid and rejected amounts, and the case shows "Approved in IAS".
+8. A straight-through claim (STP) needs no person to approve it. For an STP claim, the system gets the settlement report from IAS and emails it to the member. Any other claim waits in IAS as suspended for a JD3 approver. A separate job, run by crontab, asks IAS about these claims. When JD3 approved a claim, the system saves the paid and rejected amounts, and the case shows "Approved in IAS".
 
 ## Flow
 
@@ -106,7 +106,7 @@ flowchart TD
 - An email case stops at `INCOMPLETE` while documents are missing. The system creates the IAS claim after the documents are complete. An API case is different: its IAS claim already exists, and missing documents do not stop it.
 - Only the AYAS member claim route (`ayas_member_claim`) goes on to the console upload and IAS.
 - The console upload uses one of two methods (`CONSOLE_UPLOAD_METHOD`). The folder method makes the barcode at once. The cl-upload method waits for the console to make it, about every 15 minutes.
-- Claim preparation decides STP. A never-STP diagnosis, vitamins, an amount over the limit or an open review point makes the claim non-STP. JD3 then approves it in IAS.
+- Claim preparation decides STP. A never-STP diagnosis, vitamins, an amount over the limit or an open review point makes the claim non-STP. A non-STP claim goes to IAS with `isSuspense=Y`, an STP claim with `isSuspense=N`. JD3 then approves the non-STP claim in IAS.
 - If the claim form text gives no diagnosis code (R69), or only "unwell" (R53), claim preparation tries the doctor's note text. A sure code from the note can go STP when every other condition is met. The AI summary and the STP line say that it came from the note.
 - A person's decision at a stop marks the case. The email review lane then runs the same jobs at once, on marked cases only.
 - The claim approval job (`/api/jobs/ias-claim-approval/run`) is not part of the pipelines: crontab calls it. It asks IAS Get Claim Status for each non-STP claim that waits for JD3. When the claim has its settlement row (`CL_STATUS_FC` with a CSR file), the job saves `PAY_AMT` and `REJ_AMT` on the case. A rejection is `REJ_AMT` above zero. The job counts the row only 5 minutes after IAS made it (`CRT_DATETIME`), so a JD3 correction is read first. If JD3 sets the claim back to pending, the old settlement row no longer counts: the latest status must be `CL_STATUS_FC`, with a CSR file made since then. It then downloads the CSR and emails it to the customer, a full rejection (paid 0) too. IAS also emails the CSR, so the customer can get it twice: ULINK asked for its own email (owner, 2026-12-21).

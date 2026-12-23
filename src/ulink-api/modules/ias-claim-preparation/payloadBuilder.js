@@ -17,6 +17,8 @@ const { isoToMMDDYYYY, dateToMMDDYYYY } = require('../shared/iasDates');
  *   real samples always showing "Y") was found to be wrong and fixed to always "N"; the STP
  *   flag now reintroduces "Y" but only for cases that actually qualify, not as a revert of
  *   that earlier fix.
+ * - isSuspense is "Y" for every non-STP claim, "N" for STP (owner 2026-12-23), both flows. An API case sets its own
+ *   flags over these (api-claim-preparation apiFlags).
  * - ProviderCode and the outside-Myanmar country name are accepted gaps (never extracted
  *   today) — left null rather than guessed.
  * - barcode/docCompleteDate/claimStatus are NOT in the real sample (none of these fields
@@ -114,6 +116,7 @@ function buildPayload({ extractedFields, iasMemberInfoResponse, route, diagnosis
     ProvPortalCaseNumber: '',
     isValidation: isStp ? 'Y' : 'N',
     isCSR: isStp ? 'Y' : 'N',
+    isSuspense: isStp ? 'N' : 'Y',
     // See this file's header comment — barcode/docCompleteDate/claimStatus are all
     // provisional, pending IAS confirmation.
     barcode: barcode ?? null,

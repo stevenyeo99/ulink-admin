@@ -30,12 +30,13 @@ const { OVERRIDE_AREAS } = require('../case-override/override');
 // below, and every console barcode.
 
 // API flags (confirmed 2026-09-24). Missing documents always mean a suspense, even for an STP
-// amount. isSuspense is sent every time: IAS sets the suspense on Y and lifts it on N, so the
-// revision after the customer's documents arrive clears it.
+// amount. isSuspense is sent every time: IAS sets the suspense on Y and lifts it on N. Every non-STP claim is
+// suspended too, also with complete documents (owner 2026-12-23): only an STP revision lifts it. Whether the case waits
+// for documents is documentsComplete, never this flag.
 function apiFlags({ isStp, documentsComplete }) {
   if (!documentsComplete) return { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y' };
   if (isStp) return { isValidation: 'Y', isCSR: 'Y', isSuspense: 'N' };
-  return { isValidation: 'N', isCSR: 'N', isSuspense: 'N' };
+  return { isValidation: 'N', isCSR: 'N', isSuspense: 'Y' };
 }
 
 // A case waiting at API_BALANCE_REVIEW: the balance asked again (one IAS call, no AI) with the heads claim preparation

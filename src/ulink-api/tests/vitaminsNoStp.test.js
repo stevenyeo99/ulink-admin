@@ -96,6 +96,13 @@ it('the IAS item of a voucher with vitamins gets man_rej set 1; no amount read â
   for (const item of [second, third]) expect(Object.keys(item).filter((k) => k.includes('man_rej'))).toEqual([]);
 });
 
+it('a non-STP claim is sent suspended, an STP claim is not (owner 2026-12-23)', () => {
+  const { buildPayload } = require('../modules/ias-claim-preparation/payloadBuilder');
+  const flags = (isStp) => buildPayload({ extractedFields: {}, iasMemberInfoResponse: null, route: null, diagnosis: null, lines: [], receivedAt: new Date(), isStp });
+  expect(flags(false)).toMatchObject({ isValidation: 'N', isCSR: 'N', isSuspense: 'Y' });
+  expect(flags(true)).toMatchObject({ isValidation: 'Y', isCSR: 'Y', isSuspense: 'N' });
+});
+
 it('a "none" the AI was unsure of counts as "could not tell", so a person checks the bill', () => {
   const item = (vitamin_confidence) => ({ invoices: { items: [{ subtotal: 1000, has_vitamin_or_supplement: false, vitamin_confidence }] } });
   expect(vitaminCheck(item(0.4))).toMatchObject({ passed: null, unsureVouchers: [1] });

@@ -8,8 +8,8 @@ const { reviseClaim } = require('../modules/api-claim-revision/iasClient');
 const { job } = require('../modules/api-claim-revision/service');
 
 const caseRecord = { id: 'case-1', currentStatus: 'API_CLAIM_PAYLOAD_PREPARED' };
-const inputWith = ({ isSuspense, isStp }) => ({
-  'api-claim-preparation': { payload: { claimNo: '2604050015', isSuspense, Items: [] }, documentsComplete: isSuspense === 'N', isStp },
+const inputWith = ({ isSuspense, isStp, documentsComplete = isSuspense === 'N' }) => ({
+  'api-claim-preparation': { payload: { claimNo: '2604050015', isSuspense, Items: [] }, documentsComplete, isStp },
 });
 
 beforeEach(() => jest.clearAllMocks());
@@ -33,6 +33,12 @@ it('sends the prepared body as-is and marks a complete claim revised, handing no
     nextStatus: 'API_CLAIM_REVISED',
     output: { isSuspense: 'N', email: { taskType: 'CLAIM_APPROVAL_REVIEW', audience: 'internal', payload: { caseId: 'case-1', claimNo: '2604050015', revised: true } } },
   });
+});
+
+it('hands a non-STP claim with complete documents to JD3, although it is suspended in IAS (owner 2026-12-23)', async () => {
+  reviseClaim.mockResolvedValue({ success: true });
+  const result = await job.process({ caseRecord, input: inputWith({ isSuspense: 'Y', isStp: false, documentsComplete: true }) });
+  expect(result).toMatchObject({ nextStatus: 'API_CLAIM_REVISED', output: { isSuspense: 'Y', email: { taskType: 'CLAIM_APPROVAL_REVIEW' } } });
 });
 
 it("puts the AI assessment from the earlier jobs' results into the JD3 email", async () => {
