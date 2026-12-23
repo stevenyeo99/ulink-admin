@@ -10,6 +10,7 @@
  */
 
 const { toYYYYMMDD, iasDateToYYYYMMDD } = require('../shared/iasDates');
+const { comparePersonNames } = require('../shared/personName');
 
 // Reasons are read by people (case page, member-issue email): dates as YYYY-MM-DD on both sides, so a
 // mismatch is visible at a glance. Anything that isn't a compact date is shown as it came.
@@ -74,33 +75,14 @@ function bankNumberLength(bankName, accountNumber) {
   return { problem: `Account number "${accountNumber}" has ${digits.length} digits, but ${rule.bank} account numbers have ${rule.digits.join(' or ')}.` };
 }
 
-// Burmese and generic English honorific prefixes that legitimately vary between what a
-// customer writes and IAS's own stored name (e.g. "U Thiha" vs IAS's own "Thiha" — same
-// account holder), stripped as a single leading token before comparing account-holder
-// names. Deliberately NOT containment (unlike compareBankName above) — a plain substring
-// match on a person's name is a real false-positive risk (e.g. "Thiha" would wrongly match
-// "Nay Thiha Aung", a genuinely different person), so this stays an exact compare, just on
-// the honorific-stripped form.
-const HONORIFIC_PREFIXES = new Set(['u', 'daw', 'ko', 'ma', 'saya', 'sayama', 'mr', 'mrs', 'ms', 'dr']);
-
-function stripHonorific(value) {
-  const normalized = norm(value);
-  if (normalized == null) return null;
-  const [first, ...rest] = normalized.split(' ');
-  return rest.length > 0 && HONORIFIC_PREFIXES.has(first.replace(/\.$/, '')) ? rest.join(' ') : normalized;
-}
-
 /**
- * Verified against real data (2026-09-16): "U Thiha" (extracted) vs IAS's "Thiha", same
- * account holder, hit this exact false positive twice in a row — see the
- * BANK_DETAILS_MISMATCH thread. Was plain compare() until this fix; see git history for the
- * "Known limitation, accepted as-is" comment this replaced.
+ * The account holder on the claim form vs IAS: the same name apart from a title ("U Thiha" vs IAS's "Thiha", real data
+ * 2026-09-16), capitals and spaces (modules/shared/personName.js). Deliberately NOT containment (unlike compareBankName
+ * above): "Thiha" is not "Nay Thiha Aung". The same name with a male and a female title is a difference.
  */
 function compareAccountHolderName(extractedValue, iasValue) {
-  const a = stripHonorific(extractedValue);
-  const b = stripHonorific(iasValue);
-  if (a == null || b == null) return null;
-  return a === b;
+  const exact = compare(extractedValue, iasValue);
+  return exact === false ? comparePersonNames(extractedValue, iasValue) === 'same' : exact;
 }
 
 // SOP §6.1 (Member Active Status) decision, 2026-09-14: checked a real IAS sample
@@ -179,7 +161,7 @@ function evaluate(extractedFields, iasResponse, extraIssues = [], off = new Map(
     // Honorific-tolerant compare (see compareAccountHolderName above) — still an exact
     // match once a leading title is stripped, so a genuinely different payee's name still
     // fails this. Remaining known gap: a non-honorific script/transliteration difference
-    // (not covered by HONORIFIC_PREFIXES) still false-positives here; revisit with an
+    // (not covered by shared/personName.js) still false-positives here; revisit with an
     // LLM-judged comparison (document-checking/identityJudgment.js's entityMatch) only if
     // that shows up in practice — deliberately not reached for yet on this payment-safety
     // gate, see the BANK_DETAILS_MISMATCH advisory thread this fix came out of.

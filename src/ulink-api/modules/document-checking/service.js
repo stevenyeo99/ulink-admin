@@ -4,7 +4,7 @@ const config = require('../../config');
 const { evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, documentListCheck, benefitTypeCheck, documentDatesCheck, formatCheck, fieldsReadCheck } = require('./checklist');
 const { applyVerdicts, correctionHold, askCovers, requestsReleased } = require('../ai-feedback/corrections');
 const { withConfirmedValues, withConfirmedChecks } = require('../ai-feedback/confirmations');
-const { entityMatch } = require('./identityJudgment');
+const { entityMatch, personMatch } = require('./identityJudgment');
 const { switchedOff, withSwitchedOff } = require('../ai-checklist/switches');
 const { queueDedupedTask } = require('../shared/emailTaskQueue');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
@@ -53,9 +53,9 @@ async function runJudgments(fields, off = new Map()) {
     .join(' — ') || null;
 
   const [bankAccountHolder, delegationPayee, patientName, hospitalName, invoiceName] = await Promise.all([
-    off.has('DELEGATION_LETTER_REQUIRED') ? null : entityMatch(fields.claimant?.claimant_name, fields.bank?.bank_account_name),
-    off.has('DELEGATION_PAYEE_INCONSISTENT') ? null : entityMatch(fields.delegation_letter?.authorized_payee_name, fields.bank?.bank_account_name),
-    off.has('PATIENT_NAME_INCONSISTENT') ? null : entityMatch(fields.claimant?.claimant_name, fields.medical_record?.patient_name),
+    off.has('DELEGATION_LETTER_REQUIRED') ? null : personMatch(fields.claimant?.claimant_name, fields.bank?.bank_account_name),
+    off.has('DELEGATION_PAYEE_INCONSISTENT') ? null : personMatch(fields.delegation_letter?.authorized_payee_name, fields.bank?.bank_account_name),
+    off.has('PATIENT_NAME_INCONSISTENT') ? null : personMatch(fields.claimant?.claimant_name, fields.medical_record?.patient_name),
     off.has('HOSPITAL_NAME_INCONSISTENT') ? null : judgeHospitalNames(fields),
     off.has('INVOICE_NAME_INCONSISTENT') ? null : judgeInvoiceNames(fields),
   ]);
@@ -65,11 +65,11 @@ async function runJudgments(fields, off = new Map()) {
 }
 
 /**
- * Claim form claimant name vs the patient name on each voucher (owner, 2026-10-26): one entityMatch per different name,
+ * Claim form claimant name vs the patient name on each voucher (owner, 2026-10-26): one personMatch per different name,
  * vouchers with no name left out. Any mismatch fails, naming its voucher(s). Null — no AI call — on a claim for a child
  * (the voucher can name the child, the form the parent: checklist.js shows why) or when there is nothing to compare.
  */
-async function judgeInvoiceNames(fields, match = entityMatch) {
+async function judgeInvoiceNames(fields, match = personMatch) {
   const claimant = fields.claimant?.claimant_name;
   if (!claimant || fields.claimant?.is_claim_for_child === true) return null;
   // patient_names_read: every name two reads of one voucher gave (claim-recognition mergeInvoiceItemPair).

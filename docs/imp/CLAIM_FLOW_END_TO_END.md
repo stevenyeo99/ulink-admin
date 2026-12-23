@@ -197,13 +197,17 @@ checks them on the next run, then sends them to the IAS console before the IAS r
 ### 4.1 Member check
 Compared with the member's IAS record: coverage active on the treatment date (reinstatement/effective date to
 termination/expiry date), date of birth, bank name (abbreviations allowed, e.g. "AYA" = "AYA Bank"), account holder
-(a leading title like "U" / "Daw" ignored), account number, policy number. A bank difference is a warning only, with
+(titles, capitals and spaces ignored: 4.2), account number, policy number. A bank difference is a warning only, with
 both values: the IAS claim pays to the IAS account, so the case goes on and STP stays possible. Every other mismatch
 is listed with both values (dates shown as YYYY-MM-DD). Order of the main reason: coverage → DOB → policy.
 
 ### 4.2 Document check
 Missing or unclear items become the customer's numbered list. Items are **rules** over what the AI read, except the
 judgments (legibility, names written differently, delegation) which are **AI** with a confidence.
+
+Names of a person (2026-12-23, both flows): one leading title (U, Ko, Mg, Maung, Daw, Ma, also in Burmese script),
+capitals, spaces and dots do not count. If the names are then equal, the check passes without the AI. If they are equal
+but one title is male and the other female, the check fails and a person decides. The AI judges every other difference.
 
 Hospital or clinic name (SYSTEM_5, both flows): the AI reads the hospital on each voucher, from its letterhead or
 stamp only. The medical record hospital is compared with each voucher hospital. Pharmacy and optical receipts are left

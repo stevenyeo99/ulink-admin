@@ -48,7 +48,7 @@ const CHECKS = [
   { code: 'member:policy', section: 'member', question: 'Does the policy number match IAS?', label: MEMBER_ITEM_LABELS['member:policy'], effect: 'stops',
     does: 'The policy number on the claim form must match the IAS record.', fields: ['policy.policy_no'] },
   { code: 'member:bank', section: 'member', question: 'Do the bank details match IAS?', label: MEMBER_ITEM_LABELS['member:bank'], effect: 'warning',
-    does: 'Compares the bank name, account holder and account number with the IAS record. A title such as U or Daw is ignored in the name. A difference is a warning only, because the IAS claim pays to the IAS account.',
+    does: 'Compares the bank name, account holder and account number with the IAS record. A title such as U, Ko, Mg, Daw or Ma, capitals and spaces are ignored in the name. A difference is a warning only, because the IAS claim pays to the IAS account.',
     onFail: 'The case goes on, and the case page shows both values. It does not block STP.', fields: BANK },
   { code: 'member:bank_number', section: 'member', question: 'Is the account number the right length for the bank?', label: MEMBER_ITEM_LABELS['member:bank_number'], effect: 'stops',
     does: 'The account number on the claim form must have the number of digits its bank uses: AYA Bank 11, CB Bank 16, KBZ Bank 17, YOMA Bank 15, UAB Bank 15 or 16. Another bank is not checked.',

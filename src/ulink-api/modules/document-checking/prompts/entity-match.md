@@ -8,6 +8,10 @@ being asked to do here, nothing else.
 Rules:
 - `consistent: true` only when you can actually tell they refer to the same person/place —
   a script, honorific, or spelling difference alone is not a reason to say `false`.
+- For a person, only these words are titles, and only at the start of the name: Mr, Mrs, Ms, Miss, Dr,
+  U, Ko, Mg, Maung, Daw, Ma, Saya, Sayama, and their Burmese forms (ဦး, ကို, မောင်, ဒေါ်, မ). Any other
+  word is part of the name: "May" in "May Htet Htet Aung" is not a title. Spaces and capitals do not
+  count: "Phyokochit" and "Ko Phyo Ko Chit" are the same name.
 - Institution/place names are very often abbreviated — a hospital or clinic's short name
   (e.g. "Ar Yu") and its full registered name (e.g. "Ar Yu International Hospital") refer
   to the same place, not two different entities. Verified real mistake (2026-09-14): do

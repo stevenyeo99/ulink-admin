@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('../../config');
 const { synthesizeJson } = require('../claim-recognition/llmClient');
+const { comparePersonNames } = require('../shared/personName');
 
 const ENTITY_MATCH_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'entity-match.md'), 'utf8');
 const MEANING_MATCH_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'meaning-match.md'), 'utf8');
@@ -52,6 +53,20 @@ async function entityMatch(a, b) {
 }
 
 /**
+ * entityMatch for two names of a person (owner 2026-12-23): the shared title and spacing rule first — the same answer
+ * every time, no AI call — and the AI only for what the rule does not decide. A male and a female title on the same name
+ * fails the check, so a person decides. Not for hospital names.
+ */
+async function personMatch(a, b, match = entityMatch) {
+  const verdict = comparePersonNames(a, b);
+  if (verdict === 'same') return { consistent: true, confidence: 1, reason: `Same name: "${a}" and "${b}" (titles, capitals and spaces do not count).` };
+  if (verdict === 'title_conflict') {
+    return { consistent: false, confidence: 1, reason: `"${a}" and "${b}" are the same name with a male and a female title, so they can be two people. A person must check.` };
+  }
+  return match(a, b);
+}
+
+/**
  * Item 18 (SOP §8, "Medical Record must support claim") — a genuinely different question
  * from entityMatch: not "do these name the same thing", but "does the medical record's
  * stated diagnosis/treatment reasonably support the claim form's". Deliberately its own
@@ -64,4 +79,4 @@ async function meaningMatch(claimText, recordText) {
   return judge(MEANING_MATCH_PROMPT, [`Claim form states: ${claimText}`, `Medical record states: ${recordText}`].join('\n'));
 }
 
-module.exports = { entityMatch, meaningMatch };
+module.exports = { entityMatch, personMatch, meaningMatch };
