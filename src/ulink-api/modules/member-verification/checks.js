@@ -64,15 +64,18 @@ const BANK_ACCOUNT_DIGITS = [
   { bank: 'UAB Bank', match: /\b(UAB|United Amara)\b/i, digits: [15, 16] },
 ];
 
+// An account number as compared and counted: spaces and dashes are only how it was written.
+const accountNumber = (value) => String(value ?? '').replace(/[\s-]+/g, '');
+
 // The number's length against its bank: { problem } (a finding's reason) when it does not fit, { unlisted } (a note, no
 // stop: owner 2026-10-29) when the bank is not in ULINK's list, else null — no name, no number, or not digits only.
-function bankNumberLength(bankName, accountNumber) {
-  const digits = String(accountNumber ?? '').replace(/[\s-]+/g, '');
+function bankNumberLength(bankName, number) {
+  const digits = accountNumber(number);
   if (!bankName || !/^[0-9\u1040-\u1049]+$/.test(digits)) return null;
   const rule = BANK_ACCOUNT_DIGITS.find((b) => b.match.test(bankName));
   if (!rule) return { unlisted: `Account number length not checked: "${bankName}" is not in ULINK's list of banks.` };
   if (rule.digits.includes(digits.length)) return null;
-  return { problem: `Account number "${accountNumber}" has ${digits.length} digits, but ${rule.bank} account numbers have ${rule.digits.join(' or ')}.` };
+  return { problem: `Account number "${number}" has ${digits.length} digits, but ${rule.bank} account numbers have ${rule.digits.join(' or ')}.` };
 }
 
 /**
@@ -166,7 +169,7 @@ function evaluate(extractedFields, iasResponse, extraIssues = [], off = new Map(
     // that shows up in practice — deliberately not reached for yet on this payment-safety
     // gate, see the BANK_DETAILS_MISMATCH advisory thread this fix came out of.
     bankAccountNameMatch: compareAccountHolderName(extractedFields.bank?.bank_account_name, member.CL_PAY_ACCT_NAME),
-    bankAccountNumberMatch: compare(extractedFields.bank?.bank_account_number, member.CL_PAY_ACCT_NO),
+    bankAccountNumberMatch: compare(accountNumber(extractedFields.bank?.bank_account_number), accountNumber(member.CL_PAY_ACCT_NO)),
     policyNoMatch: compare(extractedFields.policy?.policy_no, policy?.POCY_REF_NO),
   };
 

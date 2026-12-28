@@ -24,6 +24,17 @@ it('a bank difference is a warning: the member check passes, with both values', 
   expect(ACCEPTABLE_MEMBER_ITEMS.has('member:bank')).toBe(false);
 });
 
+it('spaces and dashes in the account number are no difference, on either side; another number still is', () => {
+  const check = (number, iasNumber) => evaluate(fields({ bank_name: 'AYA', bank_account_name: 'Saw Wai Yan', bank_account_number: number }),
+    { ...ias, payload: { ...ias.payload, member: { ...ias.payload.member, CL_PAY_ACCT_NO: iasNumber } } });
+  for (const [number, iasNumber] of [['2003-0586-211', '20030586211'], ['2003 0586 211', '20030586211'], ['20030586211', '2003-0586-211']]) {
+    expect(check(number, iasNumber).checks.hard.bankAccountNumberMatch).toBe(true);
+    expect(check(number, iasNumber).bankWarning).toBeUndefined();
+  }
+  expect(check('2003-0586-212', '20030586211').bankWarning.reason).toContain('account number ("2003-0586-212" vs IAS "20030586211")');
+  expect(check('-', '20030586211').checks.hard.bankAccountNumberMatch).toBeNull(); // no number read: not compared
+});
+
 it('the summary shows the warning, which is not a review point', () => {
   const flag = { code: 'member:bank', reason: 'Bank details on the claim form differ from IAS: x.' };
   const summary = buildAssessmentSummary({ memberVerifyResult: { outcome: 'MEMBER_VERIFIED', checks: { hard: {} }, flags: [flag] } });

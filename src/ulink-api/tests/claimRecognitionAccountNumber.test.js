@@ -34,3 +34,10 @@ it('takes the number that starts the next page when a page ends with the label (
   expect(fillAccountNumberFromText(read(null), ['[a.pdf - page 1]\nBank Name: Kbz', split[1]]).bank.bank_account_number).toBeNull();
   expect(fillAccountNumberFromText(read(null), [split[0], '[a.pdf - page 3]\nTotal 66000\n12730102104946001']).bank.bank_account_number).toBeNull();
 });
+
+it('keeps a number the AI read as digits only, with its leading zeros; a misread stays as read (production, CB Bank)', () => {
+  const kept = (number) => fillAccountNumberFromText(read(number), pages).bank.bank_account_number;
+  expect(kept('0042-6005-0002-9203')).toBe('0042600500029203');
+  expect(kept('0042 6005 0002 9203')).toBe('0042600500029203');
+  expect(kept('0042-6005-OOO2-9203')).toBe('0042-6005-OOO2-9203'); // letters: the format check flags it
+});

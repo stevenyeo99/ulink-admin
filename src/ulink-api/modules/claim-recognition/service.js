@@ -264,9 +264,17 @@ const NUMBER_AT_PAGE_START = /^(?:\[[^\]]+\][ \t]*\n)?[ \t]*([0-9][0-9 \-]{4,28}
  * page with the number starting the next (AYA-CL-26016756). One distinct number fills the field as sure (owner,
  * 2026-11-10: a number printed after its label is not a doubt, so it passes; it was 0.6, unsure, before). Several
  * different numbers, or none: the field stays empty, as the AI left it.
+ *
+ * A number the AI did read is kept as digits only: "0042-6005-0002-9203" → "0042600500029203" (production, CB Bank,
+ * owner 2026-12-28). Anything but digits, spaces and dashes stays as read, so the format check still flags a misread.
  */
 function fillAccountNumberFromText(fields, transcriptChunks = []) {
-  if (!fields?.bank || fields.bank.bank_account_number) return fields;
+  if (!fields?.bank) return fields;
+  const read = fields.bank.bank_account_number;
+  if (read) {
+    const digits = String(read).replace(/[\s-]+/g, '');
+    return /^[0-9\u1040-\u1049]+$/.test(digits) ? { ...fields, bank: { ...fields.bank, bank_account_number: digits } } : fields;
+  }
   const found = new Map(); // number → page
   transcriptChunks.forEach((chunk, index) => {
     const page = /^\[([^\]]+)\]/.exec(chunk)?.[1] ?? null;
