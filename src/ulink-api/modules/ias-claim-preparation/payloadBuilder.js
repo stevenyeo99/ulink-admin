@@ -31,9 +31,8 @@ const { claimPlan } = require('../shared/iasBenefits');
  *   - docCompleteDate: also from console-upload — the moment its documents were archived
  *     (Case.consoleUploadResult.completedAt). **MMDDYYYY**, like the other date fields
  *     in this payload — required by IAS.
- *   - claimStatus: fixed "CL_STATUS_RA" on every submission, unconditional — NOT tied to
- *     isStp (confirmed explicitly; unlike isValidation/isCSR, this one doesn't vary by STP
- *     eligibility).
+ *   - claimStatus: "CL_STATUS_NC" for a non-STP claim, "CL_STATUS_RA" for STP (owner 2026-12-28). An API case sets its
+ *     own (api-claim-preparation apiFlags): missing documents stay "CL_STATUS_RA".
  *
  * One `Items[]` entry per real voucher (`lines`, built by service.js from
  * extractedFields.invoices.items — each voucher's own subtotal + its own benefit pick), not
@@ -122,7 +121,7 @@ function buildPayload({ extractedFields, iasMemberInfoResponse, route, diagnosis
     // provisional, pending IAS confirmation.
     barcode: barcode ?? null,
     docCompleteDate: dateToMMDDYYYY(docCompleteDate),
-    claimStatus: 'CL_STATUS_RA',
+    claimStatus: isStp ? 'CL_STATUS_RA' : 'CL_STATUS_NC',
     Items: items,
   };
 }

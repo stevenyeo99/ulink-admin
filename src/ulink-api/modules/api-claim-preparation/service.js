@@ -33,10 +33,11 @@ const { OVERRIDE_AREAS } = require('../case-override/override');
 // amount. isSuspense is sent every time: IAS sets the suspense on Y and lifts it on N. Every non-STP claim is
 // suspended too, also with complete documents (owner 2026-12-23): only an STP revision lifts it. Whether the case waits
 // for documents is documentsComplete, never this flag.
+// claimStatus: CL_STATUS_NC for a non-STP claim with complete documents, else CL_STATUS_RA (owner 2026-12-28).
 function apiFlags({ isStp, documentsComplete }) {
-  if (!documentsComplete) return { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y' };
-  if (isStp) return { isValidation: 'Y', isCSR: 'Y', isSuspense: 'N' };
-  return { isValidation: 'N', isCSR: 'N', isSuspense: 'Y' };
+  if (!documentsComplete) return { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y', claimStatus: 'CL_STATUS_RA' };
+  if (isStp) return { isValidation: 'Y', isCSR: 'Y', isSuspense: 'N', claimStatus: 'CL_STATUS_RA' };
+  return { isValidation: 'N', isCSR: 'N', isSuspense: 'Y', claimStatus: 'CL_STATUS_NC' };
 }
 
 // A case waiting at API_BALANCE_REVIEW: the balance asked again (one IAS call, no AI) with the heads claim preparation

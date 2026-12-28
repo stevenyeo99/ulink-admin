@@ -32,7 +32,7 @@ STP Assesment DONE
 
 Meeting Note STP 2026-12-07
 3. Add the original value OCR after revise the value = DONE
-4. Suspense code for non STP = DONE
+4. Suspense code for non STP = DONE (NC claims status)
    ULINK = All non-stp claim will be always suspense until JD3 review & Approve on IAS.
 7. IAS Reject Revision (API Issue) = DONE by IAS Claim API Fix Prod (PROD UPDATED)
 9.  Token issue (when the Input too large for machine LLM) = DONE by LM Config (PROD UPDATED)

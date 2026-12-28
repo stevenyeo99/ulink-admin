@@ -103,10 +103,10 @@ it("adds the case-page uploads' barcodes (api-console-barcode) after the console
 
 describe('apiFlags (confirmed rules)', () => {
   it.each([
-    ['STP, documents complete', { isStp: true, documentsComplete: true }, { isValidation: 'Y', isCSR: 'Y', isSuspense: 'N' }],
-    ['non-STP, documents missing', { isStp: false, documentsComplete: false }, { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y' }],
-    ['non-STP, documents complete', { isStp: false, documentsComplete: true }, { isValidation: 'N', isCSR: 'N', isSuspense: 'Y' }],
-    ['STP, documents missing (suspense wins)', { isStp: true, documentsComplete: false }, { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y' }],
+    ['STP, documents complete', { isStp: true, documentsComplete: true }, { isValidation: 'Y', isCSR: 'Y', isSuspense: 'N', claimStatus: 'CL_STATUS_RA' }],
+    ['non-STP, documents missing', { isStp: false, documentsComplete: false }, { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y', claimStatus: 'CL_STATUS_RA' }],
+    ['non-STP, documents complete', { isStp: false, documentsComplete: true }, { isValidation: 'N', isCSR: 'N', isSuspense: 'Y', claimStatus: 'CL_STATUS_NC' }],
+    ['STP, documents missing (suspense wins)', { isStp: true, documentsComplete: false }, { isValidation: 'Y', isCSR: 'N', isSuspense: 'Y', claimStatus: 'CL_STATUS_RA' }],
   ])('%s', (_label, args, expected) => {
     expect(apiFlags(args)).toEqual(expected);
   });

@@ -99,8 +99,8 @@ it('the IAS item of a voucher with vitamins gets man_rej set 1; no amount read â
 it('a non-STP claim is sent suspended, an STP claim is not (owner 2026-12-23)', () => {
   const { buildPayload } = require('../modules/ias-claim-preparation/payloadBuilder');
   const flags = (isStp) => buildPayload({ extractedFields: {}, iasMemberInfoResponse: null, route: null, diagnosis: null, lines: [], receivedAt: new Date(), isStp });
-  expect(flags(false)).toMatchObject({ isValidation: 'N', isCSR: 'N', isSuspense: 'Y' });
-  expect(flags(true)).toMatchObject({ isValidation: 'Y', isCSR: 'Y', isSuspense: 'N' });
+  expect(flags(false)).toMatchObject({ isValidation: 'N', isCSR: 'N', isSuspense: 'Y', claimStatus: 'CL_STATUS_NC' });
+  expect(flags(true)).toMatchObject({ isValidation: 'Y', isCSR: 'Y', isSuspense: 'N', claimStatus: 'CL_STATUS_RA' });
 });
 
 it('a "none" the AI was unsure of counts as "could not tell", so a person checks the bill', () => {
