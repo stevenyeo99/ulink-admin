@@ -40,6 +40,8 @@ const CHECKS = [
   { code: 'COVERAGE_NOT_ACTIVE', section: 'member', question: 'Was the policy active on the treatment date?', label: 'Coverage active on the treatment date', effect: 'stops', locked: true,
     does: "The treatment date (accident date, or the visit date) must fall inside the member's coverage period in IAS. If no treatment date was read or IAS gives no coverage dates, the check cannot run and does not stop the case.",
     fields: ['claim.accident_date', 'claim.appointment_date'] },
+  { code: 'THAILAND_PLAN_ONLY', section: 'member', question: 'Does the member have a plan other than a Thailand zone plan?', label: 'Plan for the claim', effect: 'stops', locked: true,
+    does: "A claim never uses a Thailand zone plan. The system takes the member's first other plan in IAS for the coverage dates, the benefits, the balance and the claim. If IAS has only a Thailand zone plan, the case stops for a person." },
   { code: 'member:dob', section: 'member', question: 'Does the date of birth match IAS?', label: MEMBER_ITEM_LABELS['member:dob'], effect: 'stops',
     does: 'The date of birth on the claim form must match the IAS record.', fields: ['claimant.claimant_dob'] },
   { code: 'member:ref_no', section: 'member', question: 'Is the claim form for the member of the IAS claim?', label: MEMBER_ITEM_LABELS['member:ref_no'], effect: 'stops',
@@ -143,6 +145,7 @@ const CHECKS = [
 // case or warn has one (tests/reviewReasons.test.js). Wording for the owner's review.
 const RISK_IF_OK = {
   MEMBER_NOT_FOUND: 'IAS has no member for this NRC / passport and date, so no IAS claim can be made. Correct the NRC / passport or the treatment date instead.',
+  THAILAND_PLAN_ONLY: 'The member has no plan the claim can use, so no IAS claim can be made. Add the right plan in IAS instead.',
   COVERAGE_NOT_ACTIVE: 'The claim may be paid for a treatment outside the coverage period.',
   'member:dob': 'The claim may be for another person, or the IAS record may be wrong. If IAS is wrong, fix IAS.',
   'member:policy': 'The claim may go to the wrong policy.',

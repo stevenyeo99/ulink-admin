@@ -105,6 +105,7 @@ function renderMissingDocuments(payload) {
  */
 const REASON_CODE_TO_SOP_ACTION = {
   MEMBER_NOT_FOUND: 'Hold the case and verify against IAS/member census or escalate.',
+  THAILAND_PLAN_ONLY: 'Check the member plans in IAS and add the right plan; the member check then passes by itself.',
   COVERAGE_NOT_ACTIVE: 'Flag for eligibility assessment/escalation.',
   MEMBER_DETAILS_MISMATCH: 'Hold the case and verify against IAS/member census or escalate.',
   BANK_DETAILS_MISMATCH: 'Hold payment-related verification and clarify required bank information.',

@@ -2,7 +2,8 @@
  * Pure comparison logic — no I/O. Implements the Hard/Soft field table settled in
  * docs/imp/day1/drt-claim-demo-progress.md's "Member verification" section, plus the
  * confirmed coverage-period rule: treatment date must fall within
- * [NVL(memberPlans[0].REINST_DATE, memberPlans[0].EFF_DATE), NVL(memberPlans[0].TERM_DATE, memberPlans[0].EXP_DATE)].
+ * [NVL(memberPlans[0].REINST_DATE, memberPlans[0].EFF_DATE), NVL(memberPlans[0].TERM_DATE, memberPlans[0].EXP_DATE)],
+ * on the member's plan for the claim: the first that is not a Thailand zone plan (shared/iasBenefits.js claimPlan).
  *
  * Date conversions live in modules/shared/iasDates.js, not here — two date formats are in
  * play and must not be confused (see that module's own comment), and it's now shared with
@@ -11,6 +12,7 @@
 
 const { toYYYYMMDD, iasDateToYYYYMMDD } = require('../shared/iasDates');
 const { comparePersonNames } = require('../shared/personName');
+const { claimPlan } = require('../shared/iasBenefits');
 
 // Reasons are read by people (case page, member-issue email): dates as YYYY-MM-DD on both sides, so a
 // mismatch is visible at a glance. Anything that isn't a compact date is shown as it came.
@@ -147,7 +149,7 @@ function evaluate(extractedFields, iasResponse, extraIssues = [], off = new Map(
   const member = iasResponse.payload?.member || {};
   const policies = iasResponse.payload?.policies || [];
   const memberPlans = iasResponse.payload?.memberPlans || [];
-  const plan = memberPlans[0] || null;
+  const plan = claimPlan(memberPlans);
   const policy = policies[0] || null;
 
   // Same accident_date -> appointment_date fallback as service.js's IAS lookup key (see its
@@ -185,6 +187,11 @@ function evaluate(extractedFields, iasResponse, extraIssues = [], off = new Map(
   // the first problem would otherwise be flagged again for the next. Listed in priority order; the
   // first one is the case's reasonCode, which drives routing, dedupe and the email subject as before.
   const issues = [];
+  // Every plan IAS gave is a Thailand zone plan: no plan to claim under (STP-PROD_Fix 11/12 item 1). Like a member IAS
+  // does not have, it is fixed in IAS: no Mark OK and no override (case-override/override.js).
+  if (memberPlans.length && !plan) {
+    issues.push({ item: 'member:thailand_plan', reasonCode: 'THAILAND_PLAN_ONLY', reason: 'IAS has only a Thailand zone plan for this member, and a claim never uses that plan.' });
+  }
   if (hard.coverageActive === false) {
     const start = iasDateToYYYYMMDD(plan?.REINST_DATE) || iasDateToYYYYMMDD(plan?.EFF_DATE);
     const end = iasDateToYYYYMMDD(plan?.TERM_DATE) || iasDateToYYYYMMDD(plan?.EXP_DATE);

@@ -17,6 +17,7 @@ const code = (value) => (value == null ? null : String(value).trim().toUpperCase
 const id = (value) => (value == null ? null : String(value).trim().replace(/^0+(?=\d)/, ''));
 
 const { coveringPolicy } = require('./exclusions');
+const { claimPlan } = require('../shared/iasBenefits');
 
 const amount = (n) => Number(n).toLocaleString('en-US');
 
@@ -33,9 +34,9 @@ function balanceRequest(iasMemberInfoResponse, treatmentDate = null) {
   return Object.values(request).every(Boolean) ? request : null;
 }
 
-// The member plan the balance entry must match (memberPlans[0].plan).
+// The member plan the balance entry must match (shared/iasBenefits.js claimPlan).
 function memberPlanKey(iasMemberInfoResponse) {
-  const plan = iasMemberInfoResponse?.payload?.memberPlans?.[0]?.plan;
+  const plan = claimPlan(iasMemberInfoResponse?.payload?.memberPlans)?.plan;
   return plan?.PLAN_ID ? { planId: String(plan.PLAN_ID).trim(), revNo: plan.REV_NO == null ? null : String(plan.REV_NO).trim() } : null;
 }
 

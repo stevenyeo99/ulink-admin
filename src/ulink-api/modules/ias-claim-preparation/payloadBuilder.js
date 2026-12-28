@@ -1,4 +1,5 @@
 const { isoToMMDDYYYY, dateToMMDDYYYY } = require('../shared/iasDates');
+const { claimPlan } = require('../shared/iasBenefits');
 
 /**
  * Pure — no I/O. Builds the CL_CLAIM_API request shape (verified against the real sample
@@ -46,7 +47,7 @@ const { isoToMMDDYYYY, dateToMMDDYYYY } = require('../shared/iasDates');
  */
 function buildPayload({ extractedFields, iasMemberInfoResponse, route, diagnosis, diagnosisText = null, lines, receivedAt, barcode, isStp, docCompleteDate }) {
   const member = iasMemberInfoResponse?.payload?.member || {};
-  const memberPlan = iasMemberInfoResponse?.payload?.memberPlans?.[0] || {};
+  const memberPlan = claimPlan(iasMemberInfoResponse?.payload?.memberPlans) || {};
   const planId = memberPlan?.plan?.PLAN_ID ?? null;
 
   const claim = extractedFields.claim || {};

@@ -106,5 +106,5 @@ it('the AI checklist card is a warning that can be switched off', () => {
   expect(card).toMatchObject({ effect: 'warning', locked: false, ifFails: 'The case goes on, and the case page shows both values. It does not block STP.' });
   expect(card.reviewerCan).toEqual(['Correct: Bank name, Account holder, Account number']);
   expect(switchable(card)).toBe(true);
-  expect(catalog().checks.filter((c) => c.locked).map((c) => c.code)).toEqual(['MEMBER_NOT_FOUND', 'COVERAGE_NOT_ACTIVE', 'member:balance', 'MISSING_VOUCHER']);
+  expect(catalog().checks.filter((c) => c.locked).map((c) => c.code)).toEqual(['MEMBER_NOT_FOUND', 'COVERAGE_NOT_ACTIVE', 'THAILAND_PLAN_ONLY', 'member:balance', 'MISSING_VOUCHER']);
 });

@@ -6,13 +6,21 @@
  */
 
 /**
- * Flattens memberPlans[0].coverageLimits[].benefits[] (the member's own plan — already
+ * The member's plan for a claim: the first IAS plan that is not a Thailand zone plan (STP-PROD_Fix 11/12 item 1: never
+ * selected). By name, not by id: each zone has its own plan id. Null when there is none. Every reader of the member's
+ * plan (benefits, coverage dates, balance, the claim's PlanId) goes through here.
+ */
+const isThailandPlan = (p) => /thailand/i.test(`${p?.plan?.PLAN_DESC ?? ''} ${p?.policyPlan?.POCY_PLAN_DESC ?? ''}`);
+const claimPlan = (memberPlansRaw) => (memberPlansRaw || []).find((p) => !isThailandPlan(p)) || null;
+
+/**
+ * Flattens the member's plan's (claimPlan) coverageLimits[].benefits[] (the member's own plan — already
  * stored raw on Case.iasMemberInfoResponse) into unique {type, typeDesc, head, headDesc}
  * combos — the same benefit can appear under multiple coverageLimits rows (per-limit-type
  * groupings), so this is deliberately deduped before any caller uses it.
  */
 function uniqueBenefitCandidates(memberPlansRaw) {
-  const plan = memberPlansRaw?.[0];
+  const plan = claimPlan(memberPlansRaw);
   const coverageLimits = plan?.coverageLimits || [];
   const seen = new Map();
 
@@ -33,4 +41,4 @@ function uniqueBenefitCandidates(memberPlansRaw) {
   return [...seen.values()];
 }
 
-module.exports = { uniqueBenefitCandidates };
+module.exports = { uniqueBenefitCandidates, claimPlan };

@@ -68,6 +68,10 @@ function overrideCheck(status, fields = {}) {
   if (fields.memberVerifyResult?.reasonCode === 'MEMBER_NOT_FOUND') {
     return { allowed: false, reason: 'The member was not found in IAS, so there is no IAS record to build the claim from. Fix it in IAS first; the member check then passes by itself.' };
   }
+  // Only a Thailand zone plan in IAS: no plan to build the claim with either.
+  if (fields.memberVerifyResult?.reasonCode === 'THAILAND_PLAN_ONLY') {
+    return { allowed: false, reason: 'IAS has only a Thailand zone plan for this member, so there is no plan to build the claim with. Add the right plan in IAS first; the member check then passes by itself.' };
+  }
   // A held request with no documents at all (no console images) has nothing to pass: only the release.
   if (status === 'API_REQUEST_REVIEW' && fields.heldRequest?.releaseTo !== 'API_CLAIM_SUSPENDED') {
     return { allowed: false, reason: 'The case has no documents yet, so there is nothing to pass. Send the request to the customer.' };
