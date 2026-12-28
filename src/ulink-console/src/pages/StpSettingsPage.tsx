@@ -77,6 +77,11 @@ const CASE_SWITCHES: { key: SwitchKey; title: string; text: string }[] = [
     text: "Off: incoming email is not read — Email Intake and Email Reply Intake are skipped in the pipelines; new email claims and customer replies stay in the mailbox or in Freshdesk. Sending email is not affected. (With no mailbox set up on the server, nothing is read either way.)",
   },
   {
+    key: 'emailCustomerForDocuments',
+    title: 'Email the customer for missing documents',
+    text: 'Email and API cases. Off: the system does not send the customer the documents request or its reminder, and an API case opens no Freshdesk ticket for it. A person still releases the request and the case moves on as usual, but the team must ask the customer. Skipped requests are not sent later. The settlement report and the team emails are not affected.',
+  },
+  {
     key: 'apiMemberOwnEmail',
     title: "Send API member emails to the member's own address",
     text: "On: every email to the member (the documents request and the settlement report) goes to the email address on the claim form, or the one in IAS if the form has none. If neither exists, it goes to the default address. Off: every member email goes to the default address. Once a member address is used, the case keeps it.",

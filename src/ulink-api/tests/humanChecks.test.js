@@ -95,11 +95,26 @@ describe('#2 email case: holding the customer email', () => {
     expect(taskTypes()).toEqual(['MISSING_DOCUMENTS', 'DOCUMENTS_INCOMPLETE']);
   });
 
+  it('customer document emails switched off: the case moves on, no customer email, and the team is told to ask', async () => {
+    Setting.findAll.mockResolvedValue([{ key: 'emailCustomerForDocuments', value: false }]);
+    const { CaseEvent } = require('../db/models');
+    expect(await documentChecking.releaseMissingDocumentsEmail({ id: 'case-1', documentCheckResult: result(true) }, 'Ops (ops1)', 'Checked page 3')).toBe(true);
+    expect(Case.update).toHaveBeenCalledWith({ currentStatus: 'INCOMPLETE' }, expect.anything());
+    expect(CaseEvent.create.mock.calls.map(([e]) => e.newStatus)).toEqual(['INCOMPLETE', 'MISSING_DOCUMENT_EMAIL_NOT_SENT']);
+    // Ask the customer on the review page: the same.
+    await documentChecking.persistOutcome({ ...caseRecord, extractedFields: { askCustomer: { codes: ['NO_MEDICAL_REPORT'] } } }, { outcome: 'INCOMPLETE', result: result(0.95) });
+    expect(taskTypes()).toEqual(['DOCUMENTS_INCOMPLETE']);
+    expect(render('DOCUMENTS_INCOMPLETE', { caseId: 'case-1', issues: ['No medical report'] }).bodyText).toContain('Please contact the customer');
+    Setting.findAll.mockResolvedValue([]);
+    await require('../modules/settings/settings').getSettings();
+    expect(render('DOCUMENTS_INCOMPLETE', { caseId: 'case-1', issues: ['No medical report'] }).bodyText).toContain('The customer has been asked');
+  });
+
   it('a person confirms the documents are missing: the customer gets the request', async () => {
     const held = { id: 'case-1', documentCheckResult: result(true) };
     expect(await documentChecking.releaseMissingDocumentsEmail(held, 'Ops (ops1)', 'Checked page 3')).toBe(true);
     // SYSTEM_4 E4-11: what the person checked is kept in the case history.
-    expect(require('../db/models').CaseEvent.create.mock.calls[0][0].message).toBe('Missing-documents email sent to the customer by Ops (ops1) after review — comment: Checked page 3');
+    expect(require('../db/models').CaseEvent.create.mock.calls[0][0].message).toBe('Missing-documents request released by Ops (ops1) after review — comment: Checked page 3');
     expect(Case.update).toHaveBeenCalledWith({ currentStatus: 'INCOMPLETE' }, expect.objectContaining({ where: { id: 'case-1', currentStatus: 'DOCUMENTS_REVIEW' } }));
     expect(taskTypes()).toEqual(['MISSING_DOCUMENTS']);
     // The list keeps its own key, so the same list is not sent twice.

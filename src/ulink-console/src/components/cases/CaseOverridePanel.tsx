@@ -4,6 +4,7 @@ import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { AlertTriangle } from 'lucide-react';
 import { overrideCase, releaseMissingDocuments } from '../../api/casesApi';
 import { Button } from '../common/Button';
+import { useDocumentEmailsOn } from '../../hooks/useDocumentEmailsOn';
 import { reasonProblem } from '../../lib/correctionDraft';
 import type { AssessmentSummary, CaseDetail, CaseOverrideInfo } from '../../types/case';
 
@@ -205,11 +206,12 @@ function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord
   const requestOnly = caseRecord.currentStatus === 'API_REQUEST_REVIEW';
   const heldFor = (requestOnly ? caseRecord.heldRequest?.heldFor : caseRecord.documentsHeldFor) ?? [];
   const missing = (requestOnly ? caseRecord.heldRequest?.issues : caseRecord.documentCheckResult?.issues) ?? [];
+  const emailsOn = useDocumentEmailsOn();
   const [comment, setComment] = useState('');
   const release = useMutation({
     mutationFn: () => releaseMissingDocuments(caseId, comment.trim()),
     onSuccess: () => {
-      onSaved?.('Saved. The request goes to the customer on the next pipeline run.');
+      onSaved?.(emailsOn ? 'Saved. The request goes to the customer on the next pipeline run.' : 'Saved. The case continues; the customer is not emailed.');
       for (const key of ['case', 'cases', 'review-queue', 'cases-overview']) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
@@ -224,6 +226,7 @@ function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord
         {!requestOnly ? 'Look at the documents: if they really are missing, send the request; if they are fine, override the check instead.'
           : canPass ? "Read the customer's reply: if documents are still missing, send the request again; if the reply is enough, override the check instead."
           : 'Read the request, then send it to the customer.'}
+        {!emailsOn && <b className="mt-1 block font-semibold text-amber-800">Emails to the customer for documents are switched off (System settings). The case continues, but you must ask the customer yourself.</b>}
       </p>
       <label className="mb-3 block">
         <span className="mb-1 block text-sm font-medium text-slate-700">What did you check?</span>
@@ -236,7 +239,7 @@ function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord
         />
       </label>
       <Button onClick={() => release.mutate()} disabled={release.isPending || comment.trim().length < 3}>
-        {release.isPending ? 'Saving…' : requestOnly ? 'Send the request to the customer' : 'Documents are missing — send the request to the customer'}
+        {release.isPending ? 'Saving…' : `${requestOnly ? '' : 'Documents are missing — '}${emailsOn ? 'send the request to the customer' : 'continue without an email'}`.replace(/^./, (c) => c.toUpperCase())}
       </Button>
       {release.isError && <p className="mt-2 text-sm text-red-600">{(release.error as Error).message}</p>}
     </div>

@@ -62,6 +62,11 @@ const DEFAULTS = {
   // report) goes to the member's own address: the claim form, else IAS member info, else API_CASE_CUSTOMER_EMAIL. Off: always API_CASE_CUSTOMER_EMAIL.
   // Off by default (owner, 2026-12-16, API_TICKET_PLAN.md Phase 1).
   apiMemberOwnEmail: false,
+  // Email and API cases: email the customer for missing documents (owner, 2026-12-28). Off: only the email is skipped,
+  // whichever button asked for it (release, Ask the customer, Save and request); the case moves on as usual, and an API
+  // case opens no Freshdesk ticket. Skipped requests are not sent later. Checked where each flow sends:
+  // document-checking queueMissingDocumentsEmail and api-email-sender.
+  emailCustomerForDocuments: true,
 };
 
 // Settings that take one of a fixed set of values.
@@ -90,6 +95,9 @@ async function getSettings() {
 }
 
 const lastReadSettings = () => lastRead;
+
+// Written on the case when the setting above skips an email.
+const DOCUMENT_EMAIL_SKIPPED = 'Customer not emailed for the missing documents: the email is switched off (System settings). The team asks the customer.';
 
 // How a list setting's values are compared: case and spaces around a value don't matter.
 const normalizeListValue = (value) => String(value).trim().toUpperCase();
@@ -131,4 +139,4 @@ async function setSettings(changes, updatedBy, { transaction } = {}) {
   }
 }
 
-module.exports = { getSettings, lastReadSettings, setSettings, settingError, normalizeListValue, policyAllowed, POLICY_SETTINGS, DEFAULTS, SOURCE_SETTING, WHOLE_NUMBERS };
+module.exports = { DOCUMENT_EMAIL_SKIPPED, getSettings, lastReadSettings, setSettings, settingError, normalizeListValue, policyAllowed, POLICY_SETTINGS, DEFAULTS, SOURCE_SETTING, WHOLE_NUMBERS };

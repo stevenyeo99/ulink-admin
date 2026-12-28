@@ -3,7 +3,7 @@ const config = require('../../config');
 const { getChannelAdapter } = require('../../channels');
 const imapSmtpChannel = require('../../channels/imapSmtpChannel');
 const { render, INTERNAL_SUBJECT_PREFIX } = require('../email-sender/templates');
-const { getSettings } = require('../settings/settings');
+const { getSettings, DOCUMENT_EMAIL_SKIPPED } = require('../settings/settings');
 const { apiCaseView } = require('../api-pipeline/caseView');
 
 // api-email-sender: sends the emails API case jobs ask for (docs/imp/day1/api-case-workflow.md 7.1).
@@ -192,6 +192,15 @@ async function send(request) {
       caseId: caseRecord.id, blockName: JOB, newStatus: 'API_DRAFT_NOT_SAVED', rawRef: String(request.id),
       message: `Draft for the customer not saved on Freshdesk: ${error.message}. The release still sends the request.`,
     }));
+  }
+
+  // Emailing the customer for documents is switched off: skipped for good, and the case history says so.
+  if (email.taskType === 'MISSING_DOCUMENTS' && (await getSettings()).emailCustomerForDocuments === false) {
+    await sequelize.transaction(async (transaction) => {
+      await ApiCaseStep.create({ caseId: request.caseId, job: JOB, status: 'DONE', input, output: { skipped: 'customer document emails switched off' }, startedAt, finishedAt: new Date() }, { transaction });
+      await CaseEvent.create({ caseId: request.caseId, blockName: JOB, newStatus: 'API_EMAIL_NOT_SENT', message: DOCUMENT_EMAIL_SKIPPED }, { transaction });
+    });
+    return 'skipped';
   }
 
   // A released request keeps the repeat check: a reminder has its own key (reply:<message>), and the same list or the

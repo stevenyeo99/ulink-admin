@@ -43,6 +43,12 @@ it('waits for the customer; a held request waits for a person to send it', () =>
     .toBe('The case waits for you: no claim documents were received. Read the email draft on the case page (We did not receive any claim documents.), then press "Send the request to the customer".');
 });
 
+it('customer document emails switched off: names the button as the case page shows it', async () => {
+  Setting.findAll.mockResolvedValue([{ key: 'emailCustomerForDocuments', value: false }]);
+  await getSettings();
+  expect(nextAction({ currentStatus: 'API_REQUEST_REVIEW' }).text).toContain('press "Continue without an email"');
+});
+
 it('hands a non-STP claim to JD3 with the STP reason, and says nothing is left for STP', () => {
   const nonStp = { currentStatus: 'API_CLAIM_REVISED', isStp: false, claimPrepMeta: { stp: { reasons: ['Vitamins / supplements on voucher 2 — a person approves.'] } } };
   expect(nextAction(nonStp)).toEqual({ text: 'JD3 approves the claim in IAS. Not STP because: Vitamins / supplements on voucher 2 — a person approves.', who: 'JD3', act: true });

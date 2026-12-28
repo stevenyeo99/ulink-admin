@@ -7,6 +7,7 @@ import { ConfidenceBadge } from '../common/ConfidenceBadge';
 import { ReasonText } from '../common/ReasonText';
 import { RevisedValue } from '../common/RevisedValue';
 import { useConfidenceThreshold } from '../../hooks/useConfidenceThreshold';
+import { useDocumentEmailsOn } from '../../hooks/useDocumentEmailsOn';
 import type { AppliedCorrection, AssessmentLine, CheckPage, ChecklistItem, CorrectionOption, FieldRead, WrongStep } from '../../types/case';
 import { pageRef, type PageRef, type ViewFile } from '../../lib/caseFiles';
 import { InlineCorrection } from './InlineCorrection';
@@ -213,6 +214,7 @@ export function FindingsPanel({
   canCorrect: boolean;
 }) {
   const threshold = useConfidenceThreshold();
+  const emailsOn = useDocumentEmailsOn();
   // The value / verdict a "✓ Right" would confirm now (as the API's option.current); items read as nothing are skipped.
   const currentOf = (item: string) => options.find((o) => `${o.kind}:${o.item}` === item)?.current ?? null;
   const toConfirm = (f: Finding) => f.confirms.filter((item) => currentOf(item) != null);
@@ -776,7 +778,9 @@ export function FindingsPanel({
                           {newLines.map((l) => <li key={`line:${l}`}>New request line: {l}</li>)}
                         </ul>
                         <p className="mt-3">
-                          {sendsRequest
+                          {sendsRequest && !emailsOn
+                            ? 'The case is checked again at once. The customer is not emailed (switched off on System settings): ask them yourself for the items you chose.'
+                            : sendsRequest
                             ? 'The case is checked again at once, then the customer gets the request for the items you asked for. The items you marked OK are left out.'
                             : 'The case is checked again at once.'}{' '}
                           Each decision is logged with your name and reason.
@@ -785,7 +789,7 @@ export function FindingsPanel({
                     </AlertDialog.Description>
                     <div className="mt-4 flex justify-end gap-2">
                       <AlertDialog.Cancel asChild><Button variant="ghost">Back</Button></AlertDialog.Cancel>
-                      <Button disabled={saveAll.isPending} onClick={() => saveAll.mutate()}>{saveAll.isPending ? 'Saving…' : sendsRequest ? 'Save and send the request to the customer' : 'Save all and check again'}</Button>
+                      <Button disabled={saveAll.isPending} onClick={() => saveAll.mutate()}>{saveAll.isPending ? 'Saving…' : sendsRequest && emailsOn ? 'Save and send the request to the customer' : 'Save all and check again'}</Button>
                     </div>
                     {saveAll.isError && <p className="mt-3 text-sm text-red-600">{(saveAll.error as Error).message}</p>}
                   </AlertDialog.Content>

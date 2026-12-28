@@ -47,6 +47,8 @@ export interface Switches {
   mailboxEnabled: boolean;
   // API cases: member emails go to the member's own address (claim form, else IAS), else the default address. Off by default.
   apiMemberOwnEmail: boolean;
+  // Email the customer for missing documents (both flows). Off: only the email is skipped. On by default.
+  emailCustomerForDocuments: boolean;
   // API cases: all policies, only the listed ones (include), or all but the listed ones (exclude); an empty list filters nothing.
   apiPolicyMode: 'all' | 'include' | 'exclude';
   apiPolicyRefNos: string[];

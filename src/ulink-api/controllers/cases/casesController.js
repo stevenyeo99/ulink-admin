@@ -759,7 +759,7 @@ async function releaseMissingDocuments(req, res) {
   // A held request (owner, 2026-12-14): the document check's (API_DOCUMENTS_REVIEW, then the suspended revision), or a
   // request to the customer alone (API_REQUEST_REVIEW: no documents, or a reminder; back to where the case waited).
   if (!['API_DOCUMENTS_REVIEW', 'API_REQUEST_REVIEW'].includes(caseRecord.currentStatus)) return notHeld();
-  const released = `Missing-documents email sent to the customer by ${operator} after review`;
+  const released = `Missing-documents request released by ${operator} after review`;
   // The newest step that holds one: a later reply with nothing new saves a step with no heldEmail.
   const holder = await ApiCaseStep.findOne({ where: { caseId: caseRecord.id, job: HOLDS_REQUEST, status: 'DONE', [Op.and]: [literal("output ? 'heldEmail'")] }, order: [['createdAt', 'DESC']] });
   const heldEmail = holder?.output?.heldEmail;

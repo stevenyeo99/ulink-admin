@@ -1,4 +1,5 @@
 const { CASE_STATUSES } = require('../case-status/catalog');
+const { lastReadSettings } = require('../settings/settings');
 
 // "Next" at the top of the case page (SYSTEM_4 E4-21): in one sentence, what has to happen to this case and who does
 // it — so a claims user doesn't have to read the history. Built by rules from what is stored (status, the assessment
@@ -26,6 +27,9 @@ function lastMessage(fields, events = []) {
   const event = [...events].reverse().find((e) => e.newStatus === fields.currentStatus && e.message && !CLAIM_EVENTS.includes(e.reasonCode));
   return event ? event.message.replace(/\s*\.?$/, '.') : null;
 }
+
+// The customer is not emailed for missing documents (System settings).
+const documentEmailsOff = () => lastReadSettings().emailCustomerForDocuments === false;
 
 const act = (text, who = TEAM) => ({ text, who, act: true });
 // API cases stop twice for a person: the documents (step 1), then the claim preparation (step 2). Email cases have no step 2.
@@ -83,7 +87,7 @@ function nextAction(fields = {}, summary = null, events = []) {
       // as suspended, and who asks the customer — or the reviewer reads "documents are done" and misses the email.
       const more = ' If the customer must send more, add your own lines on the case page.';
       if (!missing) return act(`Step 2 of 2: the documents are done. Check ${what} before the revision goes to IAS.${more}`);
-      const ask = 'The customer is emailed for them.';
+      const ask = documentEmailsOff() ? 'The system does not email the customer: ask them for the documents.' : 'The customer is emailed for them.';
       return act(`Step 2 of 2: check ${what} before the revision goes to IAS. The documents are incomplete (${missing}), so the claim goes to IAS as suspended. ${ask}${more}`);
     }
     case 'MANUAL_REVIEW':
@@ -104,7 +108,7 @@ function nextAction(fields = {}, summary = null, events = []) {
       // A held request to the customer (owner, 2026-12-14): no documents at all, or a reminder after a reply.
       const heldFor = (fields.heldRequest?.heldFor || []).join('; ') || 'a request to the customer';
       const what = (fields.heldRequest?.issues || []).join('; ');
-      return act(`The case waits for you: ${heldFor}. Read the email draft on the case page${what ? ` (${what})` : ''}, then press "Send the request to the customer".`);
+      return act(`The case waits for you: ${heldFor}. Read the email draft on the case page${what ? ` (${what})` : ''}, then press "${documentEmailsOff() ? 'Continue without an email' : 'Send the request to the customer'}".`);
     }
     case 'API_NO_DOCUMENTS':
     case 'API_CLAIM_SUSPENDED': {

@@ -34,6 +34,10 @@
 
 const path = require('path');
 const config = require('../../config');
+const { lastReadSettings } = require('../settings/settings');
+
+// The customer is not emailed for missing documents (System settings): the team emails say to contact them instead.
+const documentEmailsOff = () => lastReadSettings().emailCustomerForDocuments === false;
 
 // Shared sign-off for every customer-facing template below — these are automated replies,
 // not a human agent's, so the signer is the bot, not a person's name.
@@ -221,7 +225,7 @@ function renderDocumentsIncomplete(payload) {
   if (requested.length) {
     const asked = requested.map((line, i) => `${i + 1}. ${line}`).join('\n');
     const missing = issues.length
-      ? `\n\nThe AI also found these missing (the customer has been emailed about these):\n${issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n')}`
+      ? `\n\nThe AI also found these missing (${documentEmailsOff() ? 'the system does not email the customer: please ask for these too' : 'the customer has been emailed about these'}):\n${issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n')}`
       : '';
     return {
       subject: `${INTERNAL_SUBJECT_PREFIX}Contact the customer — information requested — ${claimNo ? `Claim ${claimNo}` : `Case ${caseId}`} — ${requested.length} line${requested.length > 1 ? 's' : ''}`,
@@ -239,9 +243,11 @@ ${SIGN_OFF}`,
   const list = issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n');
   const intro = held?.length
     ? `ACTION NEEDED — the customer has NOT been asked yet. The case waits for you: ${held.join('; ')}.
-Open the case. If the documents are missing, send the customer the draft below from the case page. If a document check found them and they are fine, override the document check.`
-    : "The customer has been asked for the missing documents below. No action is needed unless they don't reply.";
-  const draft = held?.length ? `\n\nDraft to the customer (sent when you release it):\n\n${renderMissingDocuments({ issues }).bodyText}` : '';
+Open the case. If the documents are missing, ${documentEmailsOff() ? 'release the request on the case page and contact the customer yourself: the system does not email the customer (System settings)' : 'send the customer the draft below from the case page'}. If a document check found them and they are fine, override the document check.`
+    : documentEmailsOff()
+      ? 'ACTION NEEDED — the system does not email the customer (System settings). Please contact the customer for the missing documents below.'
+      : "The customer has been asked for the missing documents below. No action is needed unless they don't reply.";
+  const draft = held?.length ? `\n\nDraft to the customer (${documentEmailsOff() ? 'to copy: the system does not send it' : 'sent when you release it'}):\n\n${renderMissingDocuments({ issues }).bodyText}` : '';
   return {
     subject: `${INTERNAL_SUBJECT_PREFIX}${held?.length ? 'Check before the customer is asked' : 'Documents incomplete'} — ${ref} — ${issues.length} missing`,
     bodyText: `Hi team,

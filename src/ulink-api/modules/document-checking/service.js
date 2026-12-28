@@ -9,7 +9,7 @@ const { switchedOff, withSwitchedOff } = require('../ai-checklist/switches');
 const { queueDedupedTask } = require('../shared/emailTaskQueue');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
 const { overridesFromEvents } = require('../case-override/override');
-const { getSettings } = require('../settings/settings');
+const { getSettings, DOCUMENT_EMAIL_SKIPPED } = require('../settings/settings');
 const { heldDocumentPoints, unsurePassedPoints } = require('./holdForReview');
 const { forCase } = require('../llm-calls/log');
 const { openRequests, withRequests, requestHold, requestedLines, requestedDedupeKey } = require('../case-requests/requests');
@@ -207,6 +207,10 @@ function missingDocumentItems(result) {
 
 // dedupeKey: the release passes its own, so a person's send always goes out (a reminder repeats the same list).
 async function queueMissingDocumentsEmail(transaction, caseId, result, dedupeKey = issuesDedupeKey(result.issues)) {
+  if ((await getSettings()).emailCustomerForDocuments === false) {
+    await logEvent(transaction, { caseId, newStatus: 'MISSING_DOCUMENT_EMAIL_NOT_SENT', message: DOCUMENT_EMAIL_SKIPPED });
+    return;
+  }
   await queueDedupedTask(transaction, {
     caseId,
     taskType: 'MISSING_DOCUMENTS',
@@ -333,7 +337,7 @@ async function releaseMissingDocumentsEmail(caseRecord, operator, comment = null
   return sequelize.transaction(async (transaction) => {
     const [moved] = await Case.update({ currentStatus: 'INCOMPLETE' }, { where: { id: caseRecord.id, currentStatus: 'DOCUMENTS_REVIEW' }, transaction });
     if (moved !== 1) return false;
-    await logEvent(transaction, { caseId: caseRecord.id, prevStatus: 'DOCUMENTS_REVIEW', newStatus: 'INCOMPLETE', reasonCode: 'MISSING_DOCUMENTS_RELEASED', message: `Missing-documents email sent to the customer by ${operator} after review${comment ? ` — comment: ${comment}` : ''}` });
+    await logEvent(transaction, { caseId: caseRecord.id, prevStatus: 'DOCUMENTS_REVIEW', newStatus: 'INCOMPLETE', reasonCode: 'MISSING_DOCUMENTS_RELEASED', message: `Missing-documents request released by ${operator} after review${comment ? ` — comment: ${comment}` : ''}` });
     // A held reminder repeats the list already sent, so it gets its own key. Any other release keeps the list's key, so
     // the same list is not sent twice.
     const hold = await CaseEvent.findOne({ where: { caseId: caseRecord.id, newStatus: 'DOCUMENTS_REVIEW' }, order: [['createdAt', 'DESC']], transaction });

@@ -9,7 +9,7 @@ jest.mock('../config', () => ({
   smtp: { user: 'mailbox@test', fromAddr: 'claims@test' },
   channel: { driver: 'imap' },
 }));
-jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn(async () => ({ apiMemberOwnEmail: false })) }));
+jest.mock('../modules/settings/settings', () => ({ ...jest.requireActual('../modules/settings/settings'), getSettings: jest.fn(async () => ({ apiMemberOwnEmail: false })) }));
 jest.mock('../channels', () => {
   let n = 0;
   const sendReply = jest.fn(async () => ({ messageId: `<m${(n += 1)}@test>` }));
@@ -162,6 +162,22 @@ describe('a team notice on Freshdesk (owner, 2026-12-21)', () => {
     expect(sender).toBe('smtp');
     expect(reply.internal).toBeUndefined();
   });
+});
+
+it('customer document emails switched off: the request is skipped for good, team emails still go out', async () => {
+  const { getSettings } = require('../modules/settings/settings');
+  getSettings.mockResolvedValue({ emailCustomerForDocuments: false });
+  state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+  state.requests.push(request('step-2', { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: 'case-1', issues: ['No Medical Report(s)'] }, dedupeKey: 'x' }));
+  expect(await run()).toEqual({ sent: 1, skipped: 1, errors: [] });
+  expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['ops@test']);
+  expect(state.events[0]).toMatchObject({ newStatus: 'API_EMAIL_NOT_SENT', message: expect.stringContaining('switched off') });
+
+  // On again: the skipped request stays skipped, and a new release of the same list is sent.
+  getSettings.mockResolvedValue({ apiMemberOwnEmail: false });
+  expect(await run()).toEqual({ sent: 0, skipped: 0, errors: [] });
+  state.requests.push(request('step-3', missingDocs(['No Medical Report(s)'])));
+  expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
 });
 
 it('skips an email that repeats the last one of the same type (same dedupe key)', async () => {

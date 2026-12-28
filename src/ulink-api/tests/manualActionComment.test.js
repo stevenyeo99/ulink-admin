@@ -104,7 +104,7 @@ describe('send the request to the customer (held email)', () => {
     ApiCaseStep.findOne.mockResolvedValue({ output: { heldEmail: { taskType: 'MISSING_DOCUMENTS' } } });
     const res = await call(releaseMissingDocuments, { comment: 'Checked page 3 — no medical report' });
     expect(res.body).toEqual({ caseId: 'case-1', currentStatus: 'API_INCOMPLETE' });
-    expect(events[0].message).toBe('Missing-documents email sent to the customer by Ops (ops1) after review — comment: Checked page 3 — no medical report');
+    expect(events[0].message).toBe('Missing-documents request released by Ops (ops1) after review — comment: Checked page 3 — no medical report');
     expect(ApiCaseStep.create.mock.calls[0][0].input).toMatchObject({ action: 'release-missing-documents', comment: 'Checked page 3 — no medical report' });
   });
 
