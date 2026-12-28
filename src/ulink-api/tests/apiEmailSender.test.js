@@ -9,7 +9,7 @@ jest.mock('../config', () => ({
   smtp: { user: 'mailbox@test', fromAddr: 'claims@test' },
   channel: { driver: 'imap' },
 }));
-jest.mock('../modules/settings/settings', () => ({ ...jest.requireActual('../modules/settings/settings'), getSettings: jest.fn(async () => ({ apiMemberOwnEmail: false })) }));
+jest.mock('../modules/settings/settings', () => ({ ...jest.requireActual('../modules/settings/settings'), getSettings: jest.fn(async () => ({ apiMemberOwnEmail: false, emailTeamForApiCases: true })) }));
 jest.mock('../channels', () => {
   let n = 0;
   const sendReply = jest.fn(async () => ({ messageId: `<m${(n += 1)}@test>` }));
@@ -153,6 +153,41 @@ describe('a team notice on Freshdesk (owner, 2026-12-21)', () => {
     expect(reply.subject).toMatch(/^\(ULINK AI\) /); // the row stays on the team side
   });
 
+  describe('team emails for API cases switched off (the default, owner 2026-12-28)', () => {
+    const { getSettings } = require('../modules/settings/settings');
+    const { DEFAULTS } = jest.requireActual('../modules/settings/settings');
+    beforeEach(() => getSettings.mockResolvedValue(DEFAULTS));
+    afterAll(() => getSettings.mockResolvedValue({ apiMemberOwnEmail: false, emailTeamForApiCases: true }));
+
+    it('no ticket: the team is not emailed; the settlement report still is', async () => {
+      state.requests.push(notice('step-1'));
+      state.requests.push({ ...request('step-2', { taskType: 'CSR_REPORT', audience: 'customer', payload: { csrFilePath: '/csr/CSR-1.pdf', claimNo: '1' }, dedupeKey: 'c' }), job: 'api-claim-stp' });
+      expect(await run()).toEqual({ sent: 1, skipped: 1, errors: [] });
+      expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['customer@test']);
+    });
+
+    it('the released request opens the ticket, then the AI summary is a private note on it', async () => {
+      sendReply.mockResolvedValueOnce({ messageId: 'fd-ticket:7' });
+      state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+      state.requests.push({ ...request('step-2', { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: 'case-1', issues: ['No Medical Report(s)'], assessment: 'AI SUMMARY TEXT' }, dedupeKey: 'x' }), job: 'api-claim-revision' });
+      expect(await run()).toEqual({ sent: 2, skipped: 0, errors: [] });
+      const [submission, reply, sender] = sendReply.mock.calls[1];
+      expect(submission.messageId).toBe('fd-ticket:7');
+      expect(reply).toMatchObject({ internal: true, bodyText: expect.stringContaining('AI SUMMARY TEXT') });
+      expect(sender).toBe('channel');
+    });
+
+    it('the customer email failed: the notice waits for the ticket instead of being skipped', async () => {
+      sendReply.mockRejectedValueOnce(new Error('Freshdesk down'));
+      state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+      state.requests.push(notice('step-2'));
+      expect(await run()).toMatchObject({ sent: 0, skipped: 0, errors: [{ sourceStepId: 'step-1' }] });
+      sendReply.mockResolvedValueOnce({ messageId: 'fd-ticket:7' });
+      expect(await run()).toEqual({ sent: 2, skipped: 0, errors: [] });
+      expect(sendReply.mock.calls.at(-1)[1].internal).toBe(true);
+    });
+  });
+
   it('goes by SMTP while the case has no ticket', async () => {
     state.requests.push(notice('step-1'));
 
@@ -166,7 +201,7 @@ describe('a team notice on Freshdesk (owner, 2026-12-21)', () => {
 
 it('customer document emails switched off: the request is skipped for good, team emails still go out', async () => {
   const { getSettings } = require('../modules/settings/settings');
-  getSettings.mockResolvedValue({ emailCustomerForDocuments: false });
+  getSettings.mockResolvedValue({ emailCustomerForDocuments: false, emailTeamForApiCases: true });
   state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
   state.requests.push(request('step-2', { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: 'case-1', issues: ['No Medical Report(s)'] }, dedupeKey: 'x' }));
   expect(await run()).toEqual({ sent: 1, skipped: 1, errors: [] });
@@ -174,7 +209,7 @@ it('customer document emails switched off: the request is skipped for good, team
   expect(state.events[0]).toMatchObject({ newStatus: 'API_EMAIL_NOT_SENT', message: expect.stringContaining('switched off') });
 
   // On again: the skipped request stays skipped, and a new release of the same list is sent.
-  getSettings.mockResolvedValue({ apiMemberOwnEmail: false });
+  getSettings.mockResolvedValue({ apiMemberOwnEmail: false, emailTeamForApiCases: true });
   expect(await run()).toEqual({ sent: 0, skipped: 0, errors: [] });
   state.requests.push(request('step-3', missingDocs(['No Medical Report(s)'])));
   expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
@@ -335,8 +370,8 @@ describe("the member's own address (setting apiMemberOwnEmail)", () => {
   const verified = (EMAIL) => ({ caseId: 'case-1', job: 'api-member-verification', status: 'DONE', createdAt: '2026-12-16T01:01:00Z', output: { iasMemberInfoResponse: { payload: { member: { EMAIL } } } } });
   const sentTo = () => sendReply.mock.calls.map(([, reply]) => reply.to);
 
-  beforeEach(() => getSettings.mockResolvedValue({ apiMemberOwnEmail: true }));
-  afterAll(() => getSettings.mockResolvedValue({ apiMemberOwnEmail: false }));
+  beforeEach(() => getSettings.mockResolvedValue({ apiMemberOwnEmail: true, emailTeamForApiCases: true }));
+  afterAll(() => getSettings.mockResolvedValue({ apiMemberOwnEmail: false, emailTeamForApiCases: true }));
 
   it('uses the claim form address first', async () => {
     state.caseSteps.push(recognized({ email_address: ' zin@ri.org ' }), verified('zin.ias@ri.org'));

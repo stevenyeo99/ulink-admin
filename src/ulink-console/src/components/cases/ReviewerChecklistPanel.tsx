@@ -61,7 +61,7 @@ export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pend
         <h2 className="text-sm font-semibold text-slate-800">Ask for more information</h2>
         <p className="mb-3 mt-1 text-sm text-slate-600">
           Your own lines for this case — what the system checklist doesn't cover. The AI can't check them: a person marks
-          each one done. They are never in the customer's email; the team is emailed to contact the customer.
+          each one done. They are never in the customer's email: contact the customer about them yourself.
           {requests.stays && ' The case stays here: your lines keep the claim suspended in IAS until each one is marked done.'}
         </p>
 

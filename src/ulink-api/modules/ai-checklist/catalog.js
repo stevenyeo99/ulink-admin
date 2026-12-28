@@ -183,7 +183,7 @@ function ifFails(check) {
   if (check.onFail) return check.onFail;
   if (check.effect === 'info') return 'Nothing: shown on the case only.';
   if (check.effect === 'warning') return 'The case goes on. The reviewer or the approver sees the warning.';
-  if (check.section === 'member') return 'The case waits for a person (member review), and the team is emailed. The customer is not emailed.';
+  if (check.section === 'member') return 'The case waits for a person (member review). The customer is not emailed.';
   const sentence = ISSUES[check.code] || issueForFlag({ code: check.code, field: 'Account Number' });
   return `The case is incomplete and the customer is asked${check.code === 'MISSING_MANDATORY_FIELD' ? ', for example' : ''}: "${sentence}"`;
 }

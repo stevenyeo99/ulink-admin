@@ -178,7 +178,8 @@ async function saveDraft(request, caseRecord) {
   });
 }
 
-async function send(request) {
+// customerUnsent: an earlier customer email of this case failed in this run (it can be the one that opens the ticket).
+async function send(request, { customerUnsent = false } = {}) {
   const { email } = request.output;
   const startedAt = new Date();
 
@@ -225,6 +226,13 @@ async function send(request) {
   const internal = email.audience === 'internal';
   const offTicket = internal || email.taskType === 'CSR_REPORT';
   const ticket = offTicket ? await caseTicket(thread) : null;
+  // No ticket and team emails switched off: nothing is sent. If the customer's email just failed, the notice waits for
+  // it, so the summary still reaches the ticket that email opens.
+  if (internal && !ticket && !(await getSettings()).emailTeamForApiCases) {
+    if (customerUnsent) return 'waiting';
+    await ApiCaseStep.create({ caseId: request.caseId, job: JOB, status: 'DONE', input, output: { skipped: 'team emails for API cases switched off, and the case has no Freshdesk ticket' }, startedAt, finishedAt: new Date() });
+    return 'skipped';
+  }
   const sender = ticket || !offTicket ? getChannelAdapter() : imapSmtpChannel;
   // A Freshdesk id (fd-ticket:N / fd-conv:N) is no Message-ID: an SMTP email after one starts its own chain.
   const replyTo = ticket || (sender === imapSmtpChannel && /^fd-/.test(last?.messageId || '') ? null : last);
@@ -262,11 +270,14 @@ async function send(request) {
 async function run({ caseIds = null } = {}) {
   const summary = { sent: 0, skipped: 0, errors: [] };
   if (caseIds && !caseIds.length) return summary;
+  const customerUnsent = new Set();
   for (const request of await pendingRequests(caseIds)) {
     try {
-      summary[await send(request)] += 1;
+      const result = await send(request, { customerUnsent: customerUnsent.has(request.caseId) });
+      if (result !== 'waiting') summary[result] += 1;
     } catch (error) {
       // Not sent (SMTP, missing config, ...): recorded, and the request is retried next run.
+      if (request.output.email.audience === 'customer') customerUnsent.add(request.caseId);
       await recordFailure(request, { sourceStepId: request.id, sourceJob: request.job, email: request.output.email }, error).catch(() => {});
       summary.errors.push({ caseId: request.caseId, sourceStepId: request.id, error: error.message });
     }

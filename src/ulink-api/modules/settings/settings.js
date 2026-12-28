@@ -67,6 +67,10 @@ const DEFAULTS = {
   // case opens no Freshdesk ticket. Skipped requests are not sent later. Checked where each flow sends:
   // document-checking queueMissingDocumentsEmail and api-email-sender.
   emailCustomerForDocuments: true,
+  // API cases: email the team notices (with the AI summary) to INTERNAL_REVIEW_EMAIL. Off by default (owner, 2026-12-28:
+  // the team reads the summary on the console and in IAS): a notice only goes on the case's Freshdesk ticket, as a
+  // private note, once it has one. Email cases always send theirs.
+  emailTeamForApiCases: false,
 };
 
 // Settings that take one of a fixed set of values.

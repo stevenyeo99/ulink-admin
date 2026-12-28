@@ -82,6 +82,11 @@ const CASE_SWITCHES: { key: SwitchKey; title: string; text: string }[] = [
     text: 'Email and API cases. Off: the system does not send the customer the documents request or its reminder, and an API case opens no Freshdesk ticket for it. A person still releases the request and the case moves on as usual, but the team must ask the customer. Skipped requests are not sent later. The settlement report and the team emails are not affected.',
   },
   {
+    key: 'emailTeamForApiCases',
+    title: 'Email the team about API cases',
+    text: "On: the team gets an email with the AI summary when an API case stops, waits for documents, is refused by IAS or is ready for approval. Off: no team email. Work from the Review queue and Approvals pages; the AI summary is on the case page and in IAS. On or off, a case with a Freshdesk ticket gets the summary on the ticket as a private note instead. Email cases always send their team emails.",
+  },
+  {
     key: 'apiMemberOwnEmail',
     title: "Send API member emails to the member's own address",
     text: "On: every email to the member (the documents request and the settlement report) goes to the email address on the claim form, or the one in IAS if the form has none. If neither exists, it goes to the default address. Off: every member email goes to the default address. Once a member address is used, the case keeps it.",
