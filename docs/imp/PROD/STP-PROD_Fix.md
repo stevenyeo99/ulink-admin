@@ -2,7 +2,7 @@ Meeting Note STP 2026-12-07
 
 1. Add Amount, Visit check (member balance when 0)
 2. Vision claim, Routine Eye check & Spectacle (1 visit per year)
-3. Add the original value OCR after revise the value = PROGRESS
+3. Add the original value OCR after revise the value = DONE
 4. Suspense code for non STP = DONE
    ULINK = All non-stp claim will be always suspense until JD3 review & Approve on IAS.
 5. Multiple Benefit Type in one case number = 

@@ -28,7 +28,7 @@ const claimName = (m) => m.claimNo || m.tpaCaseNumber || '(no claim number)';
 function sameDateIssue(matches) {
   if (!matches.length) return null;
   const what = (m) => [m.dates.length && `on ${m.dates.join(', ')}`, m.sameCaseNumber && `for the same TPA case number ${m.tpaCaseNumber}`].filter(Boolean).join(' and ');
-  const text = matches.map((m) => `claim ${claimName(m)}${m.tpaCaseNumber && m.claimNo && !m.sameCaseNumber ? ` (${m.tpaCaseNumber})` : ''} ${what(m)}${m.status ? `, status ${m.status}` : ''}`);
+  const text = matches.map((m) => `claim ${claimName(m)}${m.tpaCaseNumber && m.claimNo && !m.sameCaseNumber ? ` (${m.tpaCaseNumber})` : ''} ${what(m)}`);
   return {
     item: 'member:same_date_claim',
     reasonCode: 'SAME_DATE_CLAIM',

@@ -33,7 +33,7 @@ it('asks IAS with the member number and the visit date; a voucher date that matc
   expect(getMemberClaimHistory).toHaveBeenCalledWith({ memberRefNo: 'MEM-1', meplEffDate: '2026-06-01' });
   expect(check).toMatchObject({ checked: true, matches: [{ claimNo: 'CLM-1', dates: ['2026-06-05'], status: 'CL_STATUS_NC' }] });
   expect(check.issue).toMatchObject({ item: 'member:same_date_claim', reasonCode: 'SAME_DATE_CLAIM', coverKeys: ['CLM-1|2026-06-05'] });
-  expect(check.issue.reason).toContain('claim CLM-1 on 2026-06-05, status CL_STATUS_NC');
+  expect(check.issue.reason).toContain('claim CLM-1 on 2026-06-05.');
   expect(check.matches[0].sameCaseNumber).toBe(false);
 });
 
@@ -53,7 +53,7 @@ it('email: an IAS claim with the claim form\'s own TPA case number is flagged wh
     { claimNo: 'CLM-7', tpaCaseNumber: 'AYA-CL-9', status: 'CL_STATUS_NC', dates: [], sameCaseNumber: true },
     { claimNo: 'CLM-9', tpaCaseNumber: 'AYA-CL-9', status: 'CL_STATUS_RA', dates: ['2026-06-01'], sameCaseNumber: true },
   ]);
-  expect(check.issue.reason).toContain('claim CLM-7 for the same TPA case number AYA-CL-9, status CL_STATUS_NC');
+  expect(check.issue.reason).toContain('claim CLM-7 for the same TPA case number AYA-CL-9;');
   expect(check.issue.coverKeys).toEqual(['CLM-7|case', 'CLM-9|2026-06-01', 'CLM-9|case']);
   // Checked again once its own IAS claim exists: that claim is left out by its number.
   expect((await checkSameDateClaims(fields(), info, { claimNo: 'CLM-9', caseNumber: 'AYA-CL-9' })).matches.map((m) => m.claimNo)).toEqual(['CLM-7']);
@@ -103,6 +103,6 @@ it('a bypassed match, or claims not checked, never goes STP; the AI summary show
   expect(stp({ sameDateLetThrough: true }).reasons).toContain('IAS has a claim with the same incurred date that a person let through, or the IAS claims could not be checked — a person approves.');
   expect(stp({}).reasons.join(' ')).not.toContain('same incurred date');
 
-  const summary = buildAssessmentSummary({ source: 'API', memberVerifyResult: { outcome: 'MEMBER_REVIEW_REQUIRED', sameDateClaims: { checked: true, note: null, matches: [{ claimNo: 'CLM-1', dates: ['2026-06-05'], status: 'CL_STATUS_NC' }] } } });
-  expect(summary.lines.find((l) => l.decision === 'Same incurred date in IAS')).toMatchObject({ result: 'Found', status: 'issue', why: 'Claim CLM-1 on 2026-06-05 (CL_STATUS_NC)' });
+  const summary = buildAssessmentSummary({ source: 'API', memberVerifyResult: { outcome: 'MEMBER_REVIEW_REQUIRED', sameDateClaims: { checked: true, note: null, matches: [{ claimNo: 'CLM-1', dates: ['2026-06-05'], status: 'CL_STATUS_NC' }, { claimNo: null, tpaCaseNumber: 'AYA-CL-8', dates: ['2026-06-05'], status: null }] } } });
+  expect(summary.lines.find((l) => l.decision === 'Same incurred date in IAS')).toMatchObject({ result: 'Found 2: CLM-1, AYA-CL-8', status: 'issue', why: 'Claim CLM-1 on 2026-06-05; Claim AYA-CL-8 on 2026-06-05' });
 });
