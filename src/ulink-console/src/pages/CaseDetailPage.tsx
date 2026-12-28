@@ -24,6 +24,7 @@ import { isSuperAdmin } from '../lib/session';
 import { JsonViewer } from '../components/panel/JsonViewer';
 import { ChecklistTable } from '../components/panel/ChecklistTable';
 import { FieldsReadTable } from '../components/panel/FieldsReadTable';
+import { appliedCorrections } from '../lib/correctionDraft';
 import { AssessmentSummaryPanel, CaseJourneyPanel } from '../components/panel/AssessmentSummaryPanel';
 import { useCaseStatuses } from '../hooks/useCaseStatuses';
 import type { CaseDetail, ChecklistItem } from '../types/case';
@@ -123,7 +124,7 @@ export function CaseDetailPage() {
 
       {fieldsRead?.length ? (
         <Section title="What the AI read">
-          <FieldsReadTable fields={fieldsRead} />
+          <FieldsReadTable fields={fieldsRead} corrections={appliedCorrections(caseRecord.extractedFields)} />
           <LearnedFrom fields={caseRecord.extractedFields} />
         </Section>
       ) : null}

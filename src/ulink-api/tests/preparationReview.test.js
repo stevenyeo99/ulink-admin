@@ -64,6 +64,9 @@ it("uses the person's code, without asking the AI, and says so in the assessment
 
   const line = buildAssessmentSummary({ source: 'API', claimPrepMeta: prepared.claimPrepMeta }).lines.find((l) => l.decision === 'Diagnosis code');
   expect(line).toMatchObject({ result: 'K05.1 Chronic gingivitis', status: 'ok', verified: 'Corrected by a person', review: null });
+  // Before and after (STP-PROD_Fix 07/12 item 3): the AI's own code, then the person's.
+  expect(prepared.claimPrepMeta.diagnosis.aiPick).toEqual({ diagCode: 'R69' });
+  expect(line.why).toBe('AI: R69 → K05.1. Chosen by ulink: The dental slip says chronic gingivitis');
 });
 
 it('asks the AI again when the diagnosis text changed since the person chose (new documents or a correction)', async () => {
@@ -109,6 +112,20 @@ describe('chosen benefits', () => {
     expect(prepared.claimPrepMeta.lines[1]).toMatchObject({ pick: { benefitType: 'OP', benefitHead: 'RX' }, confidence: 0.3, chosen: { by: 'ulink' } });
     const line = buildAssessmentSummary({ source: 'API', claimPrepMeta: prepared.claimPrepMeta }).lines.find((l) => l.decision.startsWith('Benefit (voucher 2'));
     expect(line).toMatchObject({ result: 'OP/RX', status: 'ok', verified: 'Corrected by a person' });
+  });
+
+  it("the assessment shows the AI's benefit and the person's (STP-PROD_Fix 07/12 item 3)", async () => {
+    pickDiagnosis.mockResolvedValue({ pick: { diagCode: 'K05.1' }, defaulted: false, confidence: 0.9, candidates: [] });
+    const why = async (aiPick) => {
+      const { claimPrepMeta } = await checkCase(twoVouchers([{ ...choice(0, 'DT', 'SCP'), aiPick }, choice(1, 'OP', 'RX')]));
+      return buildAssessmentSummary({ source: 'API', claimPrepMeta }).lines.find((l) => l.decision.startsWith('Benefit (voucher 1')).why;
+    };
+    expect(await why({ pick: { benefitType: 'OP', benefitHead: 'GP' } })).toBe('AI: OP/GP → DT/SCP. Chosen by ulink: per the plan');
+    expect(await why({ pick: null })).toBe('AI: None → DT/SCP. Chosen by ulink: per the plan');
+    // Chosen at the member check first: that pick is a person's, the AI's is under it.
+    expect(await why({ pick: { benefitType: 'OP', benefitHead: 'SP' }, aiPick: { benefitType: 'OP', benefitHead: 'GP' } })).toBe('AI: OP/GP → DT/SCP. Chosen by ulink: per the plan');
+    // The person kept the AI's pick: nothing to compare.
+    expect(await why({ pick: { benefitType: 'DT', benefitHead: 'SCP' } })).toBe('Chosen by ulink: per the plan');
   });
 
   it('a voucher that changed since the choice (new documents) gets a new AI pick; the other keeps its choice', async () => {

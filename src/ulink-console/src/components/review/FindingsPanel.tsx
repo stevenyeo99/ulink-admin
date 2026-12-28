@@ -5,8 +5,9 @@ import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { AlertTriangle, Check, ChevronDown, FileText, Mail, Pencil, Plus, Trash2, Undo2, X } from 'lucide-react';
 import { ConfidenceBadge } from '../common/ConfidenceBadge';
 import { ReasonText } from '../common/ReasonText';
+import { RevisedValue } from '../common/RevisedValue';
 import { useConfidenceThreshold } from '../../hooks/useConfidenceThreshold';
-import type { AssessmentLine, CheckPage, ChecklistItem, CorrectionOption, FieldRead, WrongStep } from '../../types/case';
+import type { AppliedCorrection, AssessmentLine, CheckPage, ChecklistItem, CorrectionOption, FieldRead, WrongStep } from '../../types/case';
 import { pageRef, type PageRef, type ViewFile } from '../../lib/caseFiles';
 import { InlineCorrection } from './InlineCorrection';
 import { CONFIRM_QUICK_REASON, CONTRACT_EXCLUSION_ITEM, isBypassItem, askItem, newAskDraft, draftItem, draftLine, draftProblem, newDraft, reasonProblem, type CorrectionDraft, type PendingCorrections } from '../../lib/correctionDraft';
@@ -26,6 +27,8 @@ interface Finding {
   why: string | null;
   page: string | null;
   correct: string | null;
+  /** The value the AI read (FieldRead field), for its before and after when a person revised it. */
+  field?: string;
   /** What "✓ Right" confirms: the item itself — for a voucher both its amount and its date (one evidence covers both). */
   confirms: string[];
   /** A rule check: the values it compared ("value:…"), each offered for ✎ Edit on the check's own line. */
@@ -94,7 +97,7 @@ function buildFindings(checklist: ChecklistItem[], options: CorrectionOption[]):
   const pageOf = (fields?: string[]) => read.find((f) => fields?.includes(f.field) && f.page)?.page ?? null;
 
   const values: Finding[] = read.map((f) => ({
-    key: `value-${f.field}`, label: f.label, value: f.value, passed: true, confidence: f.confidence,
+    key: `value-${f.field}`, field: f.field, label: f.label, value: f.value, passed: true, confidence: f.confidence,
     why: f.reportedBy ? `${f.reason ?? ''} (reported on its check)`.trim() : f.reason, page: f.page, correct: canCorrect(correctionItemFor(f.field)),
     confirms: confirmItemsFor(f.field).filter((item) => canCorrect(item)),
   }));
@@ -163,6 +166,7 @@ export function FindingsPanel({
   onConfirm,
   confirming = false,
   confirmed,
+  applied,
   documentsOverridden = false,
   onPendingChange,
   onRequestLinesChange,
@@ -195,6 +199,8 @@ export function FindingsPanel({
   confirming?: boolean;
   /** Items ("value:…" / "verdict:…") this reviewer already confirmed, with the value they confirmed. */
   confirmed: Map<string, unknown>;
+  /** The value corrections in force on the case: each value shows what the AI read and what it was revised to. */
+  applied: AppliedCorrection[];
   checklist: ChecklistItem[];
   /** A person overrode the document check: its failed / unsure findings are handled, not open. */
   documentsOverridden?: boolean;
@@ -235,6 +241,7 @@ export function FindingsPanel({
   const draftForm = (key: string, risk?: string | null, customerText?: string | null) => drafts[key] && (
     <InlineCorrection
       draft={drafts[key]}
+      revised={applied.find((c) => c.item === drafts[key].option.item)}
       onChange={(draft) => setDrafts((d) => ({ ...d, [key]: draft }))}
       onUndo={() => closeDraft(key)}
       risk={risk}
@@ -395,6 +402,8 @@ export function FindingsPanel({
           {f.value != null && <span className="text-slate-700">"{f.value}"</span>}
           {f.confidence != null && <ConfidenceBadge confidence={f.confidence} failed={f.passed === false} />}
         </div>
+        {/* A check that is still open after a revise: the values it compared, before and after. */}
+        {(f.field ? [f.field] : (f.edits ?? []).map((item) => item.replace(/^value:/, ''))).map((field) => <RevisedValue key={field} corrections={applied} field={field} />)}
         <ReasonText text={f.why} />
         <PageLinks pages={f.pages} files={files} onOpenPage={onOpenPage} />
         {guide && (
@@ -493,6 +502,7 @@ export function FindingsPanel({
           {f.value != null && <span className="text-slate-700">"{f.value}"</span>}
           {f.confidence != null && <ConfidenceBadge confidence={f.confidence} failed={f.passed === false} />}
         </div>
+        {f.field && <RevisedValue corrections={applied} field={f.field} />}
         <ReasonText text={f.why} plain />
         <PageLinks pages={f.pages} files={files} onOpenPage={onOpenPage} />
         <div className="mt-1 flex flex-wrap gap-3 text-xs">

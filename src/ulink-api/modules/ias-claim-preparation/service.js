@@ -35,6 +35,10 @@ async function logEvent(transaction, { caseId, prevStatus = null, newStatus, rea
 // The claim form's codes that say nothing about the illness: none found (R69), or only "unwell" (R53 Malaise and
 // fatigue, owner 2026-11-12, UAT AYA-CL-26035164: the form said "နေမကောင်း", the note said fever). A person's choice stays.
 const VAGUE_FORM_CODES = new Set(['R69', 'R53']);
+// The AI's own pick under a person's choice, for the before and after (STP-PROD_Fix 07/12 item 3). A line that a person
+// already chose at the member check carries the AI's as aiPick; its pick is that person's.
+const aiFirstPick = (ai) => (ai && 'aiPick' in ai ? ai.aiPick : ai?.pick) ?? null;
+
 const vagueFormPick = (pick) => !pick.chosen && (pick.defaulted || VAGUE_FORM_CODES.has(String(pick.pick?.diagCode || '').split('.')[0]));
 
 async function pickFromMedicalRecord(record, formPick) {
@@ -117,13 +121,13 @@ async function checkCase(caseRecord) {
       // the AI's sure pick or a person's choice — so the balance and the IAS claim use one head, and nobody is asked twice.
       const member = mine ? null : savedHead(caseRecord.memberVerifyResult, i, item, iasMemberInfoResponse, extractedFields);
       const benefitPick = mine
-        ? { ...mine.aiPick, pick: { benefitType: mine.benefitType, benefitHead: mine.benefitHead }, chosen }
+        ? { ...mine.aiPick, pick: { benefitType: mine.benefitType, benefitHead: mine.benefitHead }, aiPick: aiFirstPick(mine.aiPick), chosen }
         : member
           ? {
             pick: { benefitType: member.benefitType, benefitHead: member.benefitHead },
             confidence: member.chosen ? null : member.confidence, reason: member.chosen ? member.comment : member.reason,
             candidates: uniqueBenefitCandidates(memberPlansRaw), fromMemberCheck: true,
-            ...(member.chosen ? { chosen: { by: member.by, comment: member.comment } } : {}),
+            ...(member.chosen ? { chosen: { by: member.by, comment: member.comment }, aiPick: member.aiPick ?? null } : {}),
           }
           : await pickBenefit({ ...benefitContext, voucherType: item.voucher_type }, memberPlansRaw);
       // Vitamins / supplements on this voucher → man_rej set 1 on its IAS item (SYSTEM_4 E4-10, owner 2026-10-16) — the
@@ -154,7 +158,7 @@ async function checkCase(caseRecord) {
   const rule = chosenDiagnosis ? null : diagnosisRule(lineMeta, lastReadSettings().aiConfidenceThreshold);
   const benefits = lineMeta.map((line) => line.pick && `${line.pick.benefitType}/${line.pick.benefitHead ?? ''}`).filter(Boolean);
   const formPick = chosenDiagnosis
-    ? { ...chosenDiagnosis.aiPick, pick: { diagCode: chosenDiagnosis.diagCode, diagDesc: chosenDiagnosis.diagDesc }, defaulted: false, chosen }
+    ? { ...chosenDiagnosis.aiPick, pick: { diagCode: chosenDiagnosis.diagCode, diagDesc: chosenDiagnosis.diagDesc }, aiPick: aiFirstPick(chosenDiagnosis.aiPick), defaulted: false, chosen }
     : (rule && await pickRuledDiagnosis(rule, diagnosisText, { benefits })) || await pickDiagnosis(diagnosisText, { searchText: illnessText });
   const diagnosisPick = vagueFormPick(formPick) ? await pickFromMedicalRecord(extractedFields.medical_record, formPick) : formPick;
 

@@ -2,13 +2,13 @@ Meeting Note STP 2026-12-07
 
 1. Add Amount, Visit check (member balance when 0)
 2. Vision claim, Routine Eye check & Spectacle (1 visit per year)
-3. Add the original value OCR after revise the value
-4. Suspense code for non STP (DONE)
+3. Add the original value OCR after revise the value = PROGRESS
+4. Suspense code for non STP = DONE
    ULINK = All non-stp claim will be always suspense until JD3 review & Approve on IAS.
-5. Multiple Benefit Type in one case number 
-6. existing pre-condition check (for individual policy holder type, VD to provide)
-7. IAS Reject Revision (API Issue) = Done by IAS Claim API Fix Prod
-8. Fraud Case Training (with using sample, VD to provide)
+5. Multiple Benefit Type in one case number = 
+6. existing pre-condition check (for individual policy holder type, VD to provide) = PENDING
+7. IAS Reject Revision (API Issue) = DONE by IAS Claim API Fix Prod
+8. Fraud Case Training (with using sample, VD to provide) = PENDING
 9.  Token issue (when the Input too large for machine LLM) = DONE by LM Config
 10. Assesment Error (feedback from excel)
 11. Honorific Myanmar user name (list to be apply)
@@ -34,5 +34,5 @@ Meeting Note STP 2026-12-11
 Meeting Note STP 2026-12-18
 1. Policy Contract 6.21 (vitamin & supplementA) & 6.35 (Psychologic, mental
 2. balance not enough, give a suggestion to reject.
-3. bank account number just pick the number
+3. bank account number just pick the number = DONE
 4. Infinite loop

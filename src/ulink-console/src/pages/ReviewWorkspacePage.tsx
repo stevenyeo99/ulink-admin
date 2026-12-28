@@ -10,6 +10,7 @@ import { CaseStatusPill } from '../components/cases/CaseStatusPill';
 import { useCaseStatuses } from '../hooks/useCaseStatuses';
 import { CaseClaimBar } from '../components/cases/CaseClaimBar';
 import { ReviewerChecklistPanel } from '../components/cases/ReviewerChecklistPanel';
+import { appliedCorrections } from '../lib/correctionDraft';
 import { CaseCorrectionPanel } from '../components/cases/CaseCorrectionPanel';
 import { CaseOverridePanel } from '../components/cases/CaseOverridePanel';
 import { CaseRetryPanel } from '../components/cases/CaseRetryPanel';
@@ -266,6 +267,7 @@ export function ReviewWorkspacePage() {
             onConfirm={isSuperAdmin() ? confirm : null}
             confirming={confirming}
             confirmed={confirmed}
+            applied={appliedCorrections(caseRecord.extractedFields)}
             documentsOverridden={assessmentSummary.lines.some((l) => l.area === 'documents' && l.overridden)}
             onPendingChange={setPendingCorrections}
             onRequestLinesChange={setNewRequestLines}

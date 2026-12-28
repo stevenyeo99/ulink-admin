@@ -188,13 +188,15 @@ export interface ManualRejection {
 }
 
 export interface ClaimPrepMeta {
-  // reason: the AI's own words; chosen: a person chose it (API_PREPARATION_REVIEW).
-  diagnosis: ClaimPickMeta & { text: string | null; reason?: string | null; chosen?: { by: string; comment: string } };
+  // reason: the AI's own words; chosen: a person chose it (API_PREPARATION_REVIEW); aiPick: then the AI's own pick (null:
+  // none), absent on a claim prepared before it was kept.
+  diagnosis: ClaimPickMeta & { text: string | null; reason?: string | null; chosen?: { by: string; comment: string }; aiPick?: ClaimPickMeta['pick'] };
   lines: (ClaimPickMeta & {
     voucherType: string | null;
     subtotal: number | null;
     reason?: string | null;
     chosen?: { by: string; comment: string };
+    aiPick?: ClaimPickMeta['pick'];
     // Vitamins / supplements on this voucher: the AI's reading (found, confidence) and rejection, and the one sent to IAS.
     vitamin?: { found: boolean | null; confidence: number | null; ai: ManualRejection | null; rejection: ManualRejection | null; chosen?: { by: string; comment: string } };
   })[];
@@ -488,6 +490,17 @@ export interface Correction {
   trustedAt: string | null;
   createdAt: string;
   applied: boolean; // still in force — false once the case was read again (e.g. the customer sent new documents)
+}
+
+// A correction in force, as kept on the case (extractedFields.corrections): one per item, with the voucher numbers as they
+// are now. aiValue: the AI's first value, also after a second correction.
+export interface AppliedCorrection {
+  id: string;
+  kind: 'value' | 'verdict';
+  item: string;
+  label: string;
+  aiValue: string | number | boolean | null;
+  corrected: string | number | boolean | null;
 }
 
 export interface CorrectionsInfo {

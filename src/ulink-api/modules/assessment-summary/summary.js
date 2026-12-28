@@ -488,6 +488,12 @@ function stpWhy(stp, isStp) {
     : `Claimed ${amount(stp.total)} ${stp.currency || ''} ${isStp ? '≤' : '>'} limit ${amount(stp.limit)}`.replace(/\s+/g, ' ').trim();
 }
 
+// A person's choice over the AI's: "AI: OP/GP → OP/SP." (STP-PROD_Fix 07/12 item 3). Nothing when they are the same, or
+// for a claim prepared before the AI's pick was kept (undefined).
+const beforeAfter = (before, after) => (before === undefined || before === after ? null : `AI: ${before} → ${after}.`);
+const benefitText = (pick) => (pick?.benefitType ? `${pick.benefitType}/${pick.benefitHead ?? '-'}` : 'None');
+const rejectionText = (r) => (r?.vitamin_exclude_amount != null ? `${Number(r.vitamin_exclude_amount).toLocaleString('en-US')} MMK` : 'None');
+
 function preparationLines(claimPrepMeta, isStp) {
   const lines = [];
   const diagnosis = claimPrepMeta?.diagnosis;
@@ -506,7 +512,7 @@ function preparationLines(claimPrepMeta, isStp) {
         decision: 'Diagnosis code',
         result: code,
         status: 'ok',
-        why: [`Chosen by ${diagnosis.chosen.by}: ${diagnosis.chosen.comment}`, translated, doctorNote].filter(Boolean).join(' '),
+        why: [beforeAfter(diagnosis.aiPick === undefined ? undefined : diagnosis.aiPick?.diagCode ?? 'None', diagnosis.pick?.diagCode ?? 'None'), `Chosen by ${diagnosis.chosen.by}: ${diagnosis.chosen.comment}`, translated, doctorNote].filter(Boolean).join(' '),
         verified: VERIFIED.PERSON,
       }));
     } else if (diagnosis.rule?.set) {
@@ -539,7 +545,7 @@ function preparationLines(claimPrepMeta, isStp) {
         decision: `Benefit (voucher ${i + 1}${benefit.voucherType ? `, ${benefit.voucherType}` : ''})`,
         result: picked,
         status: 'ok',
-        why: `Chosen by ${benefit.chosen.by}: ${benefit.chosen.comment}`,
+        why: [beforeAfter(benefit.aiPick === undefined ? undefined : benefitText(benefit.aiPick), benefitText(benefit.pick)), `Chosen by ${benefit.chosen.by}: ${benefit.chosen.comment}`].filter(Boolean).join(' '),
         verified: VERIFIED.PERSON,
       }));
     } else {
@@ -559,9 +565,9 @@ function preparationLines(claimPrepMeta, isStp) {
     if (vitamin?.chosen) {
       lines.push(line({
         decision: `Manual rejection (voucher ${i + 1})`,
-        result: vitamin.rejection ? `${Number(vitamin.rejection.vitamin_exclude_amount).toLocaleString('en-US')} MMK` : 'None',
+        result: rejectionText(vitamin.rejection),
         status: 'ok',
-        why: [`Chosen by ${vitamin.chosen.by}: ${vitamin.chosen.comment}`, vitamin.rejection && `Remark: ${vitamin.rejection.vitamin_remark}`].filter(Boolean).join(' '),
+        why: [beforeAfter(vitamin.ai === undefined ? undefined : rejectionText(vitamin.ai), rejectionText(vitamin.rejection)), `Chosen by ${vitamin.chosen.by}: ${vitamin.chosen.comment}`, vitamin.rejection && `Remark: ${vitamin.rejection.vitamin_remark}`].filter(Boolean).join(' '),
         verified: VERIFIED.PERSON,
       }));
     }

@@ -1,5 +1,17 @@
 // A correction the reviewer opened on the review page, not saved yet (InlineCorrection / FindingsPanel).
-import type { CorrectionOption, WrongStep } from '../types/case';
+import type { AppliedCorrection, CorrectionOption, WrongStep } from '../types/case';
+
+/** The value corrections in force on a case, for the before and after of each value (STP-PROD_Fix 07/12 item 3). */
+export const appliedCorrections = (extractedFields: unknown): AppliedCorrection[] =>
+  ((extractedFields as { corrections?: AppliedCorrection[] } | null)?.corrections ?? []).filter((c) => c.kind === 'value');
+
+/** Those on one value the AI read; field "voucher 2" covers that voucher's amount, date and type. Not one set back to the AI's value. */
+export function correctionsOn(corrections: AppliedCorrection[], field: string): AppliedCorrection[] {
+  const voucher = field.match(/^voucher (\d+)$/);
+  return corrections.filter((c) => c.aiValue !== c.corrected && (voucher ? c.item.startsWith(`invoices.items.${Number(voucher[1]) - 1}.`) : c.item === field));
+}
+
+export const valueText = (v: AppliedCorrection['aiValue']) => (v == null || v === '' ? '(nothing)' : `"${typeof v === 'number' ? v.toLocaleString('en-US') : v}"`);
 
 /** One change not saved yet: a value the AI read, or a check's verdict set to `passed` (a value: passed undefined). */
 export interface CorrectionDraft {

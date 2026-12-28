@@ -45,7 +45,8 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
   const review = meta?.review ?? { diagnosis: false, vouchers: [] };
   const flaggedRejections = review.rejections ?? [];
   const diagnosis = meta?.diagnosis;
-  const aiCode = diagnosis?.pick as DiagnosisCandidate | null | undefined;
+  // The AI's own pick: after a person's choice, pick is theirs and the AI's is aiPick (absent on older claims).
+  const aiCode = (diagnosis?.aiPick !== undefined ? diagnosis.aiPick : diagnosis?.pick) as DiagnosisCandidate | null | undefined;
   const lines = meta?.lines ?? [];
   // The member's plan: every line carries the same candidate list (benefitPicker.js).
   const plan = (lines.find((l) => l.candidates?.length)?.candidates ?? []) as BenefitCandidate[];
@@ -167,7 +168,8 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
 
   const voucherRow = (i: number) => {
     const line = lines[i];
-    const ai = line.pick as { benefitType?: string; benefitHead?: string | null } | null;
+    const ai = (line.aiPick !== undefined ? line.aiPick : line.pick) as { benefitType?: string; benefitHead?: string | null } | null;
+    const now = line.pick as typeof ai;
     const c = choices[i];
     const aiName = ai?.benefitType
       ? `${named(ai.benefitType, plan.find((p) => p.type === ai.benefitType)?.typeDesc)} / ${named(ai.benefitHead, plan.find((p) => p.type === ai.benefitType && p.head === ai.benefitHead)?.headDesc)}`
@@ -180,6 +182,7 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
           {line.voucherType ? ` · ${line.voucherType}` : ''}
           {line.subtotal != null ? ` · ${line.subtotal.toLocaleString('en-US')}` : ''}
           <span className="text-slate-500"> — AI: {aiName}{percent(line.confidence)}</span>
+          {line.chosen && line.aiPick !== undefined && !savedBenefit(i) && now?.benefitType && <span className="text-ulink-teal-dark"> → chosen: {now.benefitType} / {now.benefitHead ?? '-'}</span>}
           {!c && savedBenefit(i) && <span className="text-ulink-teal-dark"> · saved: {savedBenefit(i)!.benefitType} / {savedBenefit(i)!.benefitHead ?? '-'}</span>}
         </p>
         <ReasonText text={line.reason} label="AI reasoning" />
@@ -197,7 +200,7 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
         ) : null}
         <div className="mt-2 flex flex-wrap gap-2">
           {!c && (
-            <Button size="sm" variant="ghost" aria-label={`${flagged.includes(i) ? 'Choose' : 'Change'} the benefit of voucher ${i + 1}`} onClick={() => setChoice(i, savedBenefit(i) ? { type: savedBenefit(i)!.benefitType, head: savedBenefit(i)!.benefitHead ?? '' } : { type: ai?.benefitType ?? '', head: ai?.benefitHead ?? '' })} className="border border-ulink-orange bg-white text-ulink-orange-dark shadow-none hover:bg-ulink-orange/10">
+            <Button size="sm" variant="ghost" aria-label={`${flagged.includes(i) ? 'Choose' : 'Change'} the benefit of voucher ${i + 1}`} onClick={() => setChoice(i, savedBenefit(i) ? { type: savedBenefit(i)!.benefitType, head: savedBenefit(i)!.benefitHead ?? '' } : { type: now?.benefitType ?? '', head: now?.benefitHead ?? '' })} className="border border-ulink-orange bg-white text-ulink-orange-dark shadow-none hover:bg-ulink-orange/10">
               <Pencil size={14} /> {flagged.includes(i) ? 'Choose' : 'Change'}
             </Button>
           )}
@@ -236,6 +239,8 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
         <p className="mt-1 text-sm text-slate-700">
           {savedDiagnosis
             ? <>{named(savedDiagnosis.diagCode, savedDiagnosis.diagDesc)} <span className="text-slate-500">— saved (AI: {aiCode?.diagCode ?? 'none'})</span></>
+            : diagnosis?.chosen && diagnosis.aiPick !== undefined
+            ? <>{named((diagnosis.pick as DiagnosisCandidate | null)?.diagCode, (diagnosis.pick as DiagnosisCandidate | null)?.diagDesc)} <span className="text-slate-500">— chosen (AI: {aiCode?.diagCode ?? 'none'})</span></>
             : <>{named(aiCode?.diagCode, aiCode?.diagDesc)}{percent(diagnosis?.confidence)}</>}{' '}
           <Button size="sm" variant="ghost" aria-label="Change the diagnosis code" onClick={() => setChangeDiagnosis(true)} className="border border-ulink-orange bg-white text-ulink-orange-dark shadow-none hover:bg-ulink-orange/10"><Pencil size={14} /> Change</Button>
         </p>
