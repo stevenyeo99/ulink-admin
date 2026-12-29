@@ -57,6 +57,7 @@ export function ReviewWorkspacePage() {
   // A new findings panel after the one save at the document stop: its decisions were saved by the claim panel.
   const [findingsRound, setFindingsRound] = useState(0);
   // A new claim panel after each of its saves: the form starts again from what is now saved.
+  const [unsavedLines, setUnsavedLines] = useState(false);
   const [claimRound, setClaimRound] = useState(0);
 
   // Polls every 5 seconds while the review lane checks the case again after a decision (SYSTEM_5), so the banner below
@@ -76,7 +77,7 @@ export function ReviewWorkspacePage() {
       setSaved(status.group === 'needs_review' || status.group === 'failed'
         ? `Checked again: it needs review again${points ? ` (${points} point${points === 1 ? '' : 's'})` : ''}. ${status.label}.`
         : `Checked again: ${status.label}.`);
-      for (const key of ['review-queue', 'reviewed', 'cases', 'cases-overview']) queryClient.invalidateQueries({ queryKey: [key] });
+      for (const key of ['review-queue', 'reviewed', 'cases', 'cases-overview', 'email-draft']) queryClient.invalidateQueries({ queryKey: [key] });
     }
     wasPending.current = pendingNow;
   }, [pendingNow, data, statusInfo, queryClient]);
@@ -231,7 +232,7 @@ export function ReviewWorkspacePage() {
               <span>{saved}</span>
               <div className="flex gap-2">
                 {/* Checked again and the request waits (owner, 2026-12-14): it is sent from the case page, under its draft. */}
-                {!caseRecord.reviewPendingAt && (caseRecord.currentStatus.endsWith('DOCUMENTS_REVIEW') || caseRecord.currentStatus === 'API_REQUEST_REVIEW') && (
+                {!caseRecord.reviewPendingAt && caseRecord.currentStatus.endsWith('DOCUMENTS_REVIEW') && (
                   <Button onClick={() => navigate(`/cases/${id}`)}>Send the request on the case page</Button>
                 )}
                 <Button disabled={moving} onClick={nextCase}>Next case</Button>
@@ -289,10 +290,11 @@ export function ReviewWorkspacePage() {
           {!claimAtDocumentStop && isSuperAdmin() && preparation}
           {/* Override and continue (same rules as the case page): a reviewer who checked the member or documents by hand,
               or fixed it in IAS, lets the case go on to the next job without leaving the review page. */}
-          {isSuperAdmin() && <CaseOverridePanel key={`override-${id}`} caseRecord={caseRecord} override={override} summary={assessmentSummary} onSaved={setSaved} heldActions={false} closed />}
+          {isSuperAdmin() && <CaseOverridePanel key={`override-${id}`} caseRecord={caseRecord} override={override} summary={assessmentSummary} onSaved={setSaved}
+            heldActions={caseRecord.currentStatus === 'API_REQUEST_REVIEW' && !caseRecord.reviewPendingAt} unsaved={unsavedLines || pendingCorrections.lines.length > 0} closed />}
           {/* Each finding is corrected in place (Edit / Mark OK / Mark wrong); here only the corrections made so far. */}
           <CaseCorrectionPanel key={`corrections-${id}`} caseId={id} corrections={corrections} />
-          <ReviewerChecklistPanel key={`requests-${id}`} caseId={id} requests={requests} threads={caseRecord.EmailThreads} addLines={!linesInFindings} pendingLines={newRequestLines} draftClosed markedOk={markedOk} />
+          <ReviewerChecklistPanel key={`requests-${id}`} caseId={id} requests={requests} threads={caseRecord.EmailThreads} addLines={!linesInFindings} pendingLines={newRequestLines} draftClosed markedOk={markedOk} onUnsavedChange={setUnsavedLines} />
         </section>
       </div>
     </div>

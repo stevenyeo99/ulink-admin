@@ -225,7 +225,7 @@ async function persistSubmission(submission, { repliesOnly = false } = {}) {
       await queueNoAttachmentReminder(transaction, caseId, emailMessage.id);
     }
 
-    return { caseId, attachmentsStored: storedCount };
+    return { caseId, attachmentsStored: storedCount, ...(submission.direction === 'inbound' && !match.isNewCase ? { replyId: emailMessage.id } : {}) };
   });
 }
 
@@ -267,7 +267,14 @@ async function notConfiguredReason() {
 async function run({ repliesOnly = false } = {}) {
   const notConfigured = await notConfiguredReason();
   if (notConfigured) throw new Error(`email-intake: ${notConfigured}`);
+  const startedAt = Date.now();
   const results = await getChannelAdapter().fetchNewSubmissions((submission) => persistSubmission(submission, { repliesOnly }));
+  // After every email is stored, so a slow AI call holds up none of them (Phase 5, owner 2026-12-29). Required here:
+  // reply-reading loads the case request modules, which load the API jobs.
+  const replyIds = results.filter((r) => r.ok && r.replyId).map((r) => r.replyId);
+  // The AI gets what is left of the pipeline's limit for this step, less 30 s, so the step never fails because of it.
+  const msLeft = config.pipeline.stepTimeoutMs - (Date.now() - startedAt) - 30_000;
+  if (replyIds.length) await require('../reply-reading/service').readReplies(replyIds, msLeft);
   const left = results.filter((r) => r.ok && r.leaveUnseen).length;
   // New tickets the email policy list keeps out (Freshdesk): they never become cases, so the summary names them.
   const skippedPolicyTickets = results.filter((r) => r.policySkipped).map(({ ticketId, subject, reason }) => ({ ticketId, subject, reason }));

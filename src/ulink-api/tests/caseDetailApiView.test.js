@@ -139,3 +139,12 @@ describe('apiCaseView preparationChoice', () => {
     expect(apiCaseView([read(0), doc, step('preparation-review', choice, '2026-11-19T10:05Z')]).preparationChoice.rejections).toEqual([]);
   });
 });
+
+it('a held request leaves out a reviewer line marked done since, as its release does', async () => {
+  Case.findByPk.mockResolvedValue({ id: 'c1', source: 'API', currentStatus: 'API_REQUEST_REVIEW', toJSON: () => ({ id: 'c1', source: 'API', currentStatus: 'API_REQUEST_REVIEW' }) });
+  ApiCaseStep.findAll.mockResolvedValue([step('api-reply-intake', { heldEmail: { payload: { issues: ['No Medical Report(s)', 'Eye test date?'] } }, releaseTo: 'API_CLAIM_SUSPENDED' }, '2026-12-29T01:00Z')]);
+  require('../db/models').CaseRequest.findAll.mockResolvedValue([{ id: 'r1', text: 'Eye test date?', doneAt: new Date() }]);
+  const res = { json: jest.fn(), status: jest.fn().mockReturnThis() };
+  await getCase({ params: { id: 'c1' } }, res);
+  expect(res.json.mock.calls[0][0].case.heldRequest.issues).toEqual(['No Medical Report(s)']);
+});

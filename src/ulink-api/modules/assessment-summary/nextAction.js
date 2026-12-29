@@ -108,7 +108,8 @@ function nextAction(fields = {}, summary = null, events = []) {
       // A held request to the customer (owner, 2026-12-14): no documents at all, or a reminder after a reply.
       const heldFor = (fields.heldRequest?.heldFor || []).join('; ') || 'a request to the customer';
       const what = (fields.heldRequest?.issues || []).join('; ');
-      return act(`The case waits for you: ${heldFor}. Read the email draft on the case page${what ? ` (${what})` : ''}, then press "${documentEmailsOff() ? 'Continue without an email' : 'Send the request to the customer'}".`);
+      if (fields.heldRequest && !what) return act('Every line of the last request is marked done, so there is nothing to send. If the reply is enough, press "Override and continue". To ask something new, use Ask for more information.');
+      return act(`The case waits for you: ${heldFor}. Read the email draft${what ? ` (${what})` : ''}, then press "${documentEmailsOff() ? 'Continue without an email' : 'Send the request to the customer'}".`);
     }
     case 'API_NO_DOCUMENTS':
     case 'API_CLAIM_SUSPENDED': {

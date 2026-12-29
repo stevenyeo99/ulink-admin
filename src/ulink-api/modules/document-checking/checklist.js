@@ -1492,4 +1492,4 @@ function forCasePage(documentCheckResult, extractedFields) {
   };
 }
 
-module.exports = { ISSUES, FIELD_LABELS, JUDGMENT_CHECKLIST_LABELS, issueForFlag, evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, vitaminRejection, documentListCheck, benefitTypeCheck, documentDatesCheck, withEditItems, forCasePage, formatCheck, fieldsReadCheck, isRealDate, valueAt };
+module.exports = { ISSUES, FIELD_LABELS, JUDGMENT_CHECKLIST_LABELS, issueForFlag, isUnsure, evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, vitaminRejection, documentListCheck, benefitTypeCheck, documentDatesCheck, withEditItems, forCasePage, formatCheck, fieldsReadCheck, isRealDate, valueAt };

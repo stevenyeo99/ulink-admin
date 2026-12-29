@@ -40,7 +40,7 @@ it('waits for the customer; a held request waits for a person to send it', () =>
   const fields = { currentStatus: 'API_CLAIM_SUSPENDED', documentCheckResult: { issues: ['No medical report'] } };
   expect(nextAction(fields)).toEqual({ text: "Waiting for the customer: No medical report. Missing documents do not stop the claim: it waits in IAS as suspended until they come. The system reads the customer's email reply and uploads its documents. If the documents come in another way, upload them on this page.", who: 'Customer', act: false });
   expect(nextAction({ currentStatus: 'API_REQUEST_REVIEW', heldRequest: { heldFor: ['no claim documents were received'], issues: ['We did not receive any claim documents.'] } }).text)
-    .toBe('The case waits for you: no claim documents were received. Read the email draft on the case page (We did not receive any claim documents.), then press "Send the request to the customer".');
+    .toBe('The case waits for you: no claim documents were received. Read the email draft (We did not receive any claim documents.), then press "Send the request to the customer".');
 });
 
 it('customer document emails switched off: names the button as the case page shows it', async () => {
@@ -107,4 +107,10 @@ it('at one review, the vitamins found are decided in the claim panel: not counte
   expect(nextAction({ currentStatus: 'API_DOCUMENTS_UNSURE', preparationPreview }, summaryWith(vitamins, point('Patient name', '0.62'))).text).toContain('unsure about: Patient name (62%).');
   // Without one review they count as before.
   expect(nextAction({ currentStatus: 'API_DOCUMENTS_REVIEW' }, summaryWith(vitamins)).text).toMatch(/^Step 1 of 2: documents\. 1 finding needs/);
+});
+
+it('a held request with every line marked done: nothing to send', () => {
+  const text = nextAction({ currentStatus: 'API_REQUEST_REVIEW', heldRequest: { heldFor: ['x'], issues: [] } }).text;
+  expect(text).toContain('nothing to send');
+  expect(text).not.toContain('Send the request to the customer');
 });

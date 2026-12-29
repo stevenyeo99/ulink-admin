@@ -454,6 +454,8 @@ async function getCase(req, res) {
   // page's Job Steps section. Email cases take the branch above, unchanged.
   const apiSteps = await ApiCaseStep.findAll({ where: { caseId: caseRecord.id }, order: [['createdAt', 'ASC']] });
   const fields = { ...caseRecord.toJSON(), ...apiCaseView(apiSteps) };
+  // A reviewer line marked done since is not in the request any more: the same rule as its release.
+  if (fields.heldRequest) fields.heldRequest.issues = (await withoutClosedLines(caseRecord.id, { payload: fields.heldRequest }))?.payload.issues ?? [];
   // API cases checked before each rule check carried its compared values (editItems): added here for the review page.
   // Email cases get them at their next document check.
   fields.documentCheckResult = forCasePage(withEditItems(fields.documentCheckResult, fields.extractedFields), fields.extractedFields);

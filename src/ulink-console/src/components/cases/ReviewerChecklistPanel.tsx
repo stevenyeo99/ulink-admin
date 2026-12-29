@@ -7,7 +7,7 @@ import { formatTimestamp } from '../../lib/formatTimestamp';
 import { Button } from '../common/Button';
 import { useDocumentEmailsOn } from '../../hooks/useDocumentEmailsOn';
 import { isSuperAdmin } from '../../lib/session';
-import type { EmailMessage, EmailThread, RequestsInfo } from '../../types/case';
+import type { EmailMessage, EmailThread, ReplyReading, RequestsInfo } from '../../types/case';
 
 const MAX_LINES = 10;
 const inputClass = 'w-full rounded-lg border border-slate-900/10 px-3 py-2 text-sm outline-none focus:border-ulink-orange focus:ring-2 focus:ring-ulink-orange/20';
@@ -15,15 +15,31 @@ const REFRESH = ['case', 'cases', 'review-queue', 'cases-overview', 'approvals',
 
 const timeOf = (m: EmailMessage) => new Date(m.receivedAt ?? 0).getTime();
 
-// The customer's newest reply since the last email sent to them (owner, 2026-12-29). Team notices (their subject prefix,
+// The customer's replies since the last email sent to them, newest first (owner, 2026-12-29). Team notices (their subject prefix,
 // ulink-api templates.js) and drafts are not emails to the customer. Nothing sent to them: any
 // email after the case's first one, which is the claim itself.
-function replyToRequest(threads: EmailThread[]): EmailMessage | null {
+function repliesToRequest(threads: EmailThread[]): EmailMessage[] {
   const messages = threads.flatMap((t) => t.EmailMessages).sort((a, b) => timeOf(b) - timeOf(a));
   const since = messages.find((m) => m.direction === 'outbound' && m.status === 'sent' && !m.subject?.startsWith('(ULINK AI) ')) ?? messages.at(-1);
-  const reply = messages.find((m) => m.direction === 'inbound');
-  return since && reply && timeOf(reply) > timeOf(since) ? reply : null;
+  return since ? messages.filter((m) => m.direction === 'inbound' && timeOf(m) > timeOf(since)) : [];
 }
+
+type ReadItem = ReplyReading['items'][number];
+
+// The result that says more wins, then the newer one: a later "thank you" does not hide an answer.
+const SAYS_MORE: ReadItem['result'][] = ['answered', 'still_needed', 'unclear', 'not_answered'];
+
+// What the AI read in these replies (newest first), one per item.
+function readItems(replies: EmailMessage[]): ReadItem[] {
+  const byItem = new Map<string, ReadItem>();
+  for (const read of replies.flatMap((m) => m.replyReading?.items ?? [])) {
+    const known = byItem.get(read.item);
+    if (!known || SAYS_MORE.indexOf(read.result) < SAYS_MORE.indexOf(known.result)) byItem.set(read.item, read);
+  }
+  return [...byItem.values()];
+}
+
+const READ_LABELS: Record<ReadItem['result'], string> = { answered: 'Answered', still_needed: 'Still needed', not_answered: 'Not answered', unclear: 'Unclear' };
 
 /**
  * Reviewer checklist (SYSTEM_4 E4-28, E4-29): a person's own lines for this case, apart from the system checklist (the
@@ -38,8 +54,9 @@ function replyToRequest(threads: EmailThread[]): EmailMessage | null {
 // pendingLines: with addLines false, the new lines added elsewhere and not saved yet — the draft shows them at once.
 // draftClosed: the email draft starts closed (review page, owner 2026-11-16).
 // threads: the case's emails, to show the customer's reply beside the lines it can answer.
+// onUnsavedChange: whether lines here are changed and not saved (the held request must wait for them).
 // markedOk: the checklist items being marked OK on the review page: the draft leaves them out at once (owner, 2026-12-15).
-export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = true, pendingLines = [], draftClosed = false, markedOk = [] }: { caseId: string; requests: RequestsInfo; threads: EmailThread[]; addLines?: boolean; pendingLines?: string[]; draftClosed?: boolean; markedOk?: string[] }) {
+export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = true, pendingLines = [], draftClosed = false, markedOk = [], onUnsavedChange }: { caseId: string; requests: RequestsInfo; threads: EmailThread[]; addLines?: boolean; pendingLines?: string[]; draftClosed?: boolean; markedOk?: string[]; onUnsavedChange?: (unsaved: boolean) => void }) {
   const queryClient = useQueryClient();
   const emailsOn = useDocumentEmailsOn();
   const refresh = () => REFRESH.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
@@ -53,6 +70,7 @@ export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = t
   const kept = requests.open.filter((r) => !removed.has(r.id));
   const lines = [...kept.map((r) => r.text), ...added];
   const changedSomething = added.length > 0 || removed.size > 0;
+  useEffect(() => onUnsavedChange?.(changedSomething), [changedSomething, onUnsavedChange]);
 
   const save = useMutation({
     mutationFn: () => requestInformation(caseId, added, [...removed], comment.trim()),
@@ -64,12 +82,50 @@ export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = t
     onSuccess: () => { setDoneId(null); setDoneComment(''); refresh(); },
   });
 
-  const reply = replyToRequest(threads);
+  const replies = repliesToRequest(threads);
+  const reply = replies[0];
+  const read = readItems(replies);
+  const question = replies.map((m) => m.replyReading?.question).find(Boolean);
+  // What is still open now: an item closed since the reply needs no suggestion. The key of the draft with the saved lines.
+  const { data: open } = useQuery({
+    queryKey: ['email-draft', caseId, JSON.stringify([null, []])], queryFn: () => getEmailDraft(caseId, null), enabled: read.length > 0,
+  });
+  const suggestions = read.filter((r) => (r.from === 'reviewer' ? requests.open.some((o) => o.text === r.item) : open?.system.includes(r.item)));
+  const accept = (suggestion: ReadItem) => {
+    const line = requests.open.find((o) => o.text === suggestion.item);
+    if (!line) return;
+    setRemoved((s) => new Set([...s].filter((id) => id !== line.id))); // accepted, so not removed
+    setDoneId(line.id);
+    setDoneComment(`Member answered by email: ${suggestion.answer}`);
+  };
   const replyBox = reply && (
     <div className="mb-3 rounded-lg border border-ulink-teal/30 bg-ulink-teal/5 p-3">
       <p className="text-xs font-semibold text-ulink-teal-dark">Customer's latest reply · {formatTimestamp(reply.receivedAt)}</p>
       <p className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap text-sm text-slate-800">{reply.bodyText?.trim() || '(no text)'}</p>
       {reply.EmailAttachments.length > 0 && <p className="mt-1 text-xs text-slate-500">Files: {reply.EmailAttachments.map((a) => a.originalFilename ?? 'attachment').join(', ')}</p>}
+      {suggestions.length > 0 && (
+        <div className="mt-3 border-t border-ulink-teal/20 pt-2">
+          <p className="text-xs font-semibold text-slate-600">What the AI read in the customer's replies. You decide.</p>
+          <ul className="divide-y divide-slate-900/5">
+            {suggestions.map((s) => (
+              <li key={s.item} className="flex items-start justify-between gap-3 py-2 text-sm">
+                <div className="min-w-0">
+                  <p className="text-slate-800">{s.item}</p>
+                  <p className={clsx('text-xs', s.result === 'answered' ? 'text-ulink-teal-dark' : 'text-slate-500')}>
+                    <span className="font-semibold">{READ_LABELS[s.result]}</span>
+                    {s.result === 'answered' && <>: {s.answer} <q className="text-slate-500">{s.quote}</q></>}
+                    {s.result === 'unclear' && <>: {s.reason}</>}
+                    {s.result === 'answered' && s.from === 'system' && <span className="block text-slate-500">If this is enough, use Mark OK in the findings on the review page.</span>}
+                  </p>
+                </div>
+                {s.result === 'answered' && s.from === 'reviewer' && isSuperAdmin() && <Button variant="ghost" onClick={() => accept(s)}>Accept</Button>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {replies.some((m) => m.replyReading?.sendsLater) && <p className="mt-1 text-xs text-slate-600">The customer says that a document comes later.</p>}
+      {question && <p className="mt-1 text-xs text-slate-600">The customer asks: {question}</p>}
     </div>
   );
 
@@ -101,7 +157,7 @@ export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = t
                     <p className="text-xs text-slate-400">Added by {r.by} · {formatTimestamp(r.at)}</p>
                   </div>
                   <div className="flex shrink-0 gap-1">
-                    <Button variant="ghost" onClick={() => setDoneId(doneId === r.id ? null : r.id)} disabled={removed.has(r.id)}>Done</Button>
+                    <Button variant="ghost" onClick={() => { setDoneId(doneId === r.id ? null : r.id); setDoneComment(''); }} disabled={removed.has(r.id)}>Done</Button>
                     {requests.allowed && addLines && (
                       <Button variant="ghost" onClick={() => setRemoved((s) => { const n = new Set(s); if (n.has(r.id)) n.delete(r.id); else n.add(r.id); return n; })}>
                         {removed.has(r.id) ? 'Keep' : 'Remove'}

@@ -230,7 +230,15 @@ export interface EmailMessage {
   bodyText: string | null;
   receivedAt: string | null;
   status: string;
+  /** The AI's reading of a customer's reply (ulink-api modules/reply-reading): a suggestion, a person decides. */
+  replyReading: ReplyReading | null;
   EmailAttachments: EmailAttachment[];
+}
+
+export interface ReplyReading {
+  items: { item: string; from: 'system' | 'reviewer'; result: 'answered' | 'still_needed' | 'not_answered' | 'unclear'; answer: string | null; quote: string | null; confidence: number | null; reason: string }[];
+  sendsLater: boolean;
+  question: string | null;
 }
 
 export interface EmailThread {

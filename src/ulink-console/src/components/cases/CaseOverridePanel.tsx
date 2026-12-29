@@ -19,6 +19,7 @@ export function CaseOverridePanel({
   summary,
   onSaved,
   heldActions = true,
+  unsaved = false,
   closed = false,
 }: {
   /** After a save: what happened, for the page to show. */
@@ -26,9 +27,12 @@ export function CaseOverridePanel({
   caseRecord: CaseDetail;
   override: CaseOverrideInfo;
   summary: AssessmentSummary;
-  /** The "send the request to the customer" block: on the case page only (owner, 2026-12-14). The review page decides
-   * the findings and "Review and save" checks the case again; the list to send is known only after that check. */
+  /** The "send the request to the customer" block. The review page shows it only where the request alone waits
+   * (API_REQUEST_REVIEW; owner, 2026-12-29). At a document check, "Review and save" there checks the case again, and the
+   * list to send is known only after that check (owner, 2026-12-14). */
   heldActions?: boolean;
+  /** The page has changes that are not saved: they can change the list, so the request cannot be sent yet. */
+  unsaved?: boolean;
   /** Starts closed (review page, owner 2026-11-16): the per-finding decisions are the main path there. */
   closed?: boolean;
 }) {
@@ -52,7 +56,7 @@ export function CaseOverridePanel({
   if (requestOnly && !override.allowed) {
     return heldActions && (
       <section className="mb-6 rounded-xl2 border border-ulink-orange/25 bg-white/80 p-5 shadow-glass backdrop-blur-xl">
-        <HeldEmailActions caseRecord={caseRecord} onSaved={onSaved} />
+        <HeldEmailActions caseRecord={caseRecord} onSaved={onSaved} unsaved={unsaved} />
       </section>
     );
   }
@@ -84,9 +88,12 @@ export function CaseOverridePanel({
 
   const startClosed = closed && !isUnsurePass;
   const Wrap = startClosed ? 'details' : 'section';
+  const held = isHeld && heldActions && <HeldEmailActions caseRecord={caseRecord} onSaved={onSaved} unsaved={unsaved} canPass />;
   return (
+    <>
+    {startClosed && held}
     <Wrap className="mb-6 rounded-xl2 border border-ulink-orange/25 bg-white/80 p-5 shadow-glass backdrop-blur-xl">
-      {isHeld && heldActions && <HeldEmailActions caseRecord={caseRecord} onSaved={onSaved} canPass />}
+      {!startClosed && held}
       {startClosed ? <summary className="cursor-pointer text-sm font-semibold text-slate-800">{action} (the whole {checkName})</summary> : <h2 className="text-sm font-semibold text-slate-800">{action}</h2>}
       <p className="mb-4 mt-1 text-sm text-slate-600">
         {isUnsurePass
@@ -190,6 +197,7 @@ export function CaseOverridePanel({
         </AlertDialog.Portal>
       </AlertDialog.Root>
     </Wrap>
+    </>
   );
 }
 
@@ -200,7 +208,7 @@ export function CaseOverridePanel({
  * request alone (API_REQUEST_REVIEW) has only this action, except a reminder after a suspended claim, which the override
  * can pass (canPass, owner 2026-12-21).
  */
-function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord: CaseDetail; onSaved?: (message: string) => void; canPass?: boolean }) {
+function HeldEmailActions({ caseRecord, onSaved, unsaved, canPass = false }: { caseRecord: CaseDetail; onSaved?: (message: string) => void; unsaved: boolean; canPass?: boolean }) {
   const caseId = caseRecord.id;
   const queryClient = useQueryClient();
   const requestOnly = caseRecord.currentStatus === 'API_REQUEST_REVIEW';
@@ -217,6 +225,8 @@ function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord
       for (const key of ['case', 'cases', 'review-queue', 'cases-overview']) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
+  // Every line of the request is marked done: nothing to send (the Next box says what to do).
+  if (requestOnly && caseRecord.heldRequest && !missing.length) return null;
   return (
     <div className="mb-5 rounded-lg border border-ulink-orange/30 bg-ulink-orange/5 p-4">
       <h2 className="text-sm font-semibold text-slate-800">Check before the customer is asked{requestOnly ? '' : ' for documents'}</h2>
@@ -240,9 +250,10 @@ function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord
           className="w-full rounded-lg border border-slate-900/10 px-3 py-2 text-sm outline-none focus:border-ulink-orange focus:ring-2 focus:ring-ulink-orange/20"
         />
       </label>
-      <Button onClick={() => release.mutate()} disabled={release.isPending || comment.trim().length < 3}>
+      <Button onClick={() => release.mutate()} disabled={unsaved || release.isPending || comment.trim().length < 3}>
         {release.isPending ? 'Saving…' : `${requestOnly ? '' : 'Documents are missing — '}${emailsOn ? 'send the request to the customer' : 'continue without an email'}`.replace(/^./, (c) => c.toUpperCase())}
       </Button>
+      {unsaved && <p className="mt-2 text-sm text-amber-800">You have changes on this page that are not saved. Save or undo them first.</p>}
       {release.isError && <p className="mt-2 text-sm text-red-600">{(release.error as Error).message}</p>}
     </div>
   );

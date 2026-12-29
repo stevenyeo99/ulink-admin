@@ -269,7 +269,7 @@ export function FindingsPanel({
       setNewLines([]);
       setReviewOpen(false);
       onSaved?.('Saved. The case is being checked again. You can follow it on the Reviewed page.');
-      for (const key of ['case', 'cases', 'review-queue', 'reviewed', 'cases-overview', 'approvals']) queryClient.invalidateQueries({ queryKey: [key] });
+      for (const key of ['case', 'cases', 'review-queue', 'reviewed', 'cases-overview', 'approvals', 'email-draft']) queryClient.invalidateQueries({ queryKey: [key] });
     },
   });
   // Corrections no longer allowed (the case moved, someone else decided it): open changes can't be saved.

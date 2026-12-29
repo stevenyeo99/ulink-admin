@@ -24,6 +24,8 @@ module.exports = (sequelize, DataTypes) => {
       status: { type: DataTypes.STRING, allowNull: true },
       receivedAt: { type: DataTypes.DATE, allowNull: true },
       rawSizeBytes: { type: DataTypes.INTEGER, allowNull: true },
+      // What the AI read in a customer's reply (modules/reply-reading), a suggestion for the reviewer.
+      replyReading: { type: DataTypes.JSONB, allowNull: true },
     },
     { tableName: 'ulink_email_messages', updatedAt: false }
   );

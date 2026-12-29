@@ -18,8 +18,11 @@ jest.mock('../storage', () => ({ getStorageAdapter: () => ({ put: jest.fn(async 
 jest.mock('../modules/email-intake/threadMatcher', () => ({ matchOrCreateThread: jest.fn() }));
 jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn() }));
 jest.mock('../modules/document-checking/service', () => ({ queueDocumentsIncompleteEmail: jest.fn(), missingDocumentItems: (result) => [...result.issues, ...(result.lines || [])] }));
+jest.mock('../channels', () => ({ getChannelAdapter: jest.fn() }));
+jest.mock('../modules/reply-reading/service', () => ({ readReplies: jest.fn() }));
 
 const { rows, Case } = require('../db/models');
+const { readReplies } = require('../modules/reply-reading/service');
 const { matchOrCreateThread } = require('../modules/email-intake/threadMatcher');
 const { getSettings } = require('../modules/settings/settings');
 const emailIntake = require('../modules/email-intake/service');
@@ -89,4 +92,25 @@ it('a reply with no documents to an incomplete email case holds the reminder for
   Case.findByPk.mockResolvedValue({ id: 'email-case', source: 'EMAIL', currentStatus: 'INCOMPLETE', documentCheckResult: { passed: true, issues: [], lines: ['Treatment date?'] } });
   await persistSubmission(submission);
   expect(Case.update).toHaveBeenCalledWith({ currentStatus: 'DOCUMENTS_REVIEW' }, expect.anything());
+});
+
+// Phase 5 (owner, 2026-12-29): the AI compares a reply with what the customer was asked for. Only after every email of the
+// run is stored, so a slow AI call holds up none of them.
+it('the replies go to the AI after the mailbox loop; a new claim and the team\'s own email do not', async () => {
+  jest.spyOn(require('../channels/freshdeskClient'), 'isConfigured').mockReturnValue(true);
+  getSettings.mockResolvedValue({ mailboxEnabled: true });
+  Case.findByPk.mockResolvedValue({ source: 'API', currentStatus: 'API_CLAIM_SUSPENDED' });
+  const arrives = async (message, isNewCase = false) => {
+    matchOrCreateThread.mockResolvedValue({ threadId: 'thread-5', caseId: 'case-5', isNewCase });
+    const stored = await persistSubmission(message);
+    expect(readReplies).not.toHaveBeenCalled();
+    return { ok: true, ...stored };
+  };
+  jest.spyOn(require('../channels'), 'getChannelAdapter').mockReturnValue({
+    fetchNewSubmissions: async () => [await arrives(submission), await arrives(submission, true), await arrives({ ...submission, direction: 'outbound' })],
+  });
+  jest.spyOn(emailIntake, 'notConfiguredReason').mockResolvedValue(null);
+  await emailIntake.run();
+  expect(readReplies).toHaveBeenCalledTimes(1);
+  expect(readReplies).toHaveBeenCalledWith(['msg-1'], expect.any(Number));
 });

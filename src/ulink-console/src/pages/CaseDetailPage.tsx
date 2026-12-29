@@ -70,6 +70,7 @@ export function CaseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { info } = useCaseStatuses();
+  const [unsavedLines, setUnsavedLines] = useState(false);
   const [showTechnical, setShowTechnical] = useState(false);
 
   const { data, isLoading, isError } = useQuery({
@@ -132,8 +133,8 @@ export function CaseDetailPage() {
       <CaseRetryPanel key={caseRecord.id} caseId={caseRecord.id} retry={retry} />
       {isSuperAdmin() && <BenefitReviewPanel key={`benefit-${caseRecord.id}`} caseRecord={caseRecord} />}
       {isSuperAdmin() && <PreparationReviewPanel key={`preparation-${caseRecord.id}`} caseRecord={caseRecord} />}
-      {isSuperAdmin() && <CaseOverridePanel caseRecord={caseRecord} override={override} summary={assessmentSummary} />}
-      <ReviewerChecklistPanel key={caseRecord.id} caseId={caseRecord.id} requests={requests} threads={caseRecord.EmailThreads} />
+      {isSuperAdmin() && <CaseOverridePanel caseRecord={caseRecord} override={override} summary={assessmentSummary} unsaved={unsavedLines} />}
+      <ReviewerChecklistPanel key={caseRecord.id} caseId={caseRecord.id} requests={requests} threads={caseRecord.EmailThreads} onUnsavedChange={setUnsavedLines} />
       {/* Corrections are made per finding on the review page; here the ones made so far and a link there. */}
       {corrections && <CaseCorrectionPanel caseId={caseRecord.id} corrections={corrections} linkToReview />}
 
