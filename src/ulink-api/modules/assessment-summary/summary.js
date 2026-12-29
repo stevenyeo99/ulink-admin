@@ -150,7 +150,7 @@ function balanceLines(decision, balance) {
     // Claim preparation's check: a shortfall none left uncovered is one a person bypassed at member review.
     short.length && Array.isArray(balance.uncovered) && !balance.uncovered.length ? 'A person bypassed the shortfall at member review.' : null,
   ].filter(Boolean).join(' ');
-  return [line({ decision, result: short.length ? 'Not enough' : 'Enough', status: short.length ? 'issue' : 'ok', why: why ? `${why.replace(/\.$/, '')}.` : null, verified: VERIFIED.CROSS_CHECK })];
+  return [line({ decision, result: short.length ? 'Not enough - suggestion to reject' : 'Enough', status: short.length ? 'issue' : 'ok', why: why ? `${why.replace(/\.$/, '')}.` : null, verified: VERIFIED.CROSS_CHECK })];
 }
 
 function memberLines(memberVerifyResult) {
