@@ -15,7 +15,7 @@ This part is for business users. The chart below has the detail.
 1. A member emails a claim with the claim form, vouchers and medical documents. The system saves the email and its files. On Freshdesk, a policy list on the System settings page can limit which policies the system takes. The policy number is the second value in square brackets in the subject. A ticket of another policy stays in Freshdesk for Ops.
 2. The AI reads every page. After a reply with documents, it reads only the new pages and adds them to the claim. If the email is not a claim that ULINK handles, the system tells the sender to contact customer service. If the AI cannot read the documents well, a person reads them.
 3. The member gets an email that says the claim was received.
-4. The system checks the member in IAS: the member, the policy, the coverage, the bank details and the balance. If something does not match, a person checks the case.
+4. The system checks the member in IAS: the member, the claimant name, the policy, the coverage, the bank details and the balance. If something does not match, a person checks the case.
 5. The system checks that every required document is there. If documents are missing, the system writes a request with the list, but it does not send it. A person goes through the list in the Review workspace: Mark OK on an item that is fine, and Ask the customer on an item that is really missing. The draft drops an item marked OK at once. The save then sends the request with the asked items only. The member gets the email at once, and the Freshdesk ticket moves to JD1-Pending Doc. When the member replies with the documents, the case starts again from step 2.
 6. The system uploads the documents to the IAS console.
 7. The system prepares the claim and creates it in IAS.
@@ -37,7 +37,7 @@ flowchart TD
   NR -.-> E1[/Customer: not recognized,<br/>contact customer service/]:::mail
   C -->|too long / unreadable| MR{{MANUAL_REVIEW}}:::stop
   C -->|new pages added,<br/>member details not changed| E
-  C -->|RECOGNIZED| D[3 · Member verification<br/>member, policy, bank vs IAS<br/>AI head per voucher + IAS balance<br/>IAS exclusions, policy contract exclusion]:::job
+  C -->|RECOGNIZED| D[3 · Member verification<br/>member, name, policy, bank vs IAS<br/>AI head per voucher + IAS balance<br/>IAS exclusions, policy contract exclusion]:::job
   C -.->|RECOGNIZED| E2[/Customer: claim received/]:::mail
   D -->|mismatch / balance not enough /<br/>same incurred date / possible exclusion| MV{{MEMBER_REVIEW_REQUIRED<br/>rechecked every run}}:::stop
   MV -.-> E3[/Team: member verification hold/]:::mail

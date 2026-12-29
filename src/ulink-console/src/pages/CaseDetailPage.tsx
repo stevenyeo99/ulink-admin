@@ -34,6 +34,7 @@ import { NextActionBox } from '../components/cases/NextActionBox';
 // — that module is deliberately pure/no-I/O, so display wording belongs here, not there.
 const HARD_CHECK_LABELS: Record<string, string> = {
   coverageActive: 'Treatment date falls within the active coverage period',
+  nameMatch: 'Claimant name matches IAS record',
   dobMatch: 'Claimant date of birth matches IAS record',
   bankNameMatch: 'Bank name matches IAS record',
   bankAccountNameMatch: 'Bank account holder name matches IAS record',

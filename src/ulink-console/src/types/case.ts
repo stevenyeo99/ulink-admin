@@ -112,6 +112,7 @@ export interface DocumentCheckResult {
 
 export interface MemberVerifyHardChecks {
   coverageActive: boolean | null;
+  nameMatch?: boolean | null;
   dobMatch: boolean | null;
   bankNameMatch: boolean | null;
   bankAccountNameMatch: boolean | null;

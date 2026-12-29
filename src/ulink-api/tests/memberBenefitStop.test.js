@@ -5,6 +5,7 @@ jest.mock('../modules/member-verification/iasClient', () => ({ getMemberClaimHis
 jest.mock('../modules/member-verification/exclusionFlags', () => ({ checkExclusions: jest.fn(async () => null) }));
 // No check switched off (AI checklist switches) — no database here.
 jest.mock('../modules/ai-checklist/switches', () => ({ switchedOff: jest.fn(async () => new Map()), offNote: jest.fn() }));
+jest.mock('../modules/claim-recognition/llmClient', () => ({ ...jest.requireActual('../modules/claim-recognition/llmClient'), synthesizeJson: jest.fn() }));
 jest.mock('../modules/ias-claim-preparation/medicalTranslation', () => ({ toEnglishMedicalText: jest.fn(async (t) => ({ ...t, translation: null })) }));
 // The switches as last read: holdUnsureBenefit per test.
 let mockHold = true;
@@ -15,6 +16,8 @@ jest.mock('../modules/settings/settings', () => {
 
 const { pickBenefit } = require('../modules/ias-claim-preparation/benefitPicker');
 const { getMemberLimitBalance, getMemberInfo } = require('../modules/member-verification/iasClient');
+const { synthesizeJson } = require('../modules/claim-recognition/llmClient');
+const { switchedOff } = require('../modules/ai-checklist/switches');
 const { checkCase } = require('../modules/member-verification/service');
 const sample = require('./fixtures/memberBalance/ias-balance-sample.json');
 
@@ -80,6 +83,55 @@ it('no benefit on the member plan to choose from: no stop', async () => {
   pickBenefit.mockResolvedValue({ pick: null, confidence: 0.2 });
   getMemberInfo.mockResolvedValue({ ...info, payload: { ...info.payload, memberPlans: [{ ...info.payload.memberPlans[0], coverageLimits: [] }] } });
   expect((await checkCase(caseRecord([voucher(1000)]))).outcome).not.toBe('BENEFIT_REVIEW');
+});
+
+// The claimant name against payload.member.MBR_LAST_NAME (owner, 2026-12-29), both flows.
+describe('claimant name against the IAS member name', () => {
+  const run = (claimant_name, MBR_LAST_NAME, more = {}, corrections = []) => {
+    pickBenefit.mockResolvedValue({ pick: { benefitType: 'IP', benefitHead: 'SUR' }, confidence: 0.9 });
+    getMemberInfo.mockResolvedValue({ ...info, payload: { ...info.payload, member: { ...info.payload.member, MBR_LAST_NAME } } });
+    const record = caseRecord([voucher(1000)]);
+    return checkCase({ ...record, extractedFields: { ...record.extractedFields, corrections, claimant: { ...record.extractedFields.claimant, claimant_name } }, ...more });
+  };
+
+  it.each([['Phyo Nyi Nyi Thant', 'PHYO NYI NYI THANT'], ['Mrs. Hsu Yee Mon', 'hsu yee mon']])('%s is %s: capitals and titles do not count, no AI call', async (form, ias) => {
+    const { outcome, result } = await run(form, ias);
+    expect(outcome).toBe('MEMBER_VERIFIED');
+    expect(result.checks.hard.nameMatch).toBe(true);
+    expect(synthesizeJson).not.toHaveBeenCalled();
+  });
+
+  it('another spelling goes to the AI once; the saved answer is used on the next run', async () => {
+    synthesizeJson.mockResolvedValue({ consistent: true, confidence: 0.9, reason: 'spelling' });
+    const first = await run('Mg Kaung Nyan Lynn', 'Kaung Nyan Linn');
+    expect(first.outcome).toBe('MEMBER_VERIFIED');
+    await run('Mg Kaung Nyan Lynn', 'Kaung Nyan Linn', { memberVerifyResult: first.result });
+    expect(synthesizeJson).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['another name', { consistent: false, confidence: 0.95, reason: 'different' }], ['an unsure answer', { consistent: true, confidence: 0.3, reason: '?' }]])('%s stops the case for a person, who can mark it OK', async (_, answer) => {
+    synthesizeJson.mockResolvedValue(answer);
+    const { outcome, result } = await run('Mg Kaung Nyan Lynn', 'Zay Yar Tun');
+    expect(outcome).toBe('MEMBER_REVIEW_REQUIRED');
+    expect(result.issues).toEqual([{ item: 'member:name', reasonCode: 'MEMBER_DETAILS_MISMATCH', reason: 'Claimant name "Mg Kaung Nyan Lynn" on the claim form differs from the IAS member name "Zay Yar Tun".' }]);
+    expect(result.checks.hard.nameMatch).toBe(false);
+    // The next run uses the saved answer: a later "same" never lets the case go on without a person.
+    synthesizeJson.mockResolvedValue({ consistent: true, confidence: 0.9, reason: 'same' });
+    expect((await run('Mg Kaung Nyan Lynn', 'Zay Yar Tun', { memberVerifyResult: result })).outcome).toBe('MEMBER_REVIEW_REQUIRED');
+    expect(synthesizeJson).toHaveBeenCalledTimes(1);
+    const ok = { kind: 'verdict', item: 'member:name', corrected: true, covers: result.issues[0].reason, by: 'reviewer', reason: "A child's claim" };
+    expect((await run('Mg Kaung Nyan Lynn', 'Zay Yar Tun', { memberVerifyResult: result }, [ok])).outcome).toBe('MEMBER_VERIFIED');
+  });
+
+  it('a missing name, or the check switched off: not compared', async () => {
+    expect((await run(null, 'Zay Yar Tun')).result.checks.hard.nameMatch).toBeNull();
+    expect((await run('Zay Yar Tun', '*')).outcome).toBe('MEMBER_VERIFIED');
+    switchedOff.mockResolvedValueOnce(new Map([['member:name', {}]]));
+    const off = await run('Mg Kaung Nyan Lynn', 'Zay Yar Tun');
+    expect(off.outcome).toBe('MEMBER_VERIFIED');
+    expect(off.result.checks.hard).not.toHaveProperty('nameMatch');
+    expect(synthesizeJson).not.toHaveBeenCalled();
+  });
 });
 
 it('an API case IAS finds no member for under the form NRC is asked again with the claim list mbrRefNo, only then', async () => {

@@ -108,7 +108,7 @@ function checkCoverageActive(plan, treatmentDateYYYYMMDD) {
 // member:balance / member:exclusion (SYSTEM_5): the only action on them is this mark OK — the review page's "Bypass", with
 // a reason. member:contract_exclusion (SYSTEM_5 contract exclusion): marked as not applying (wrongStep check) or let go on
 // as an exception — the correction's wrongStep is kept on the accepted finding, for the STP rule.
-const MEMBER_ITEM_LABELS = { 'member:dob': 'Member check: date of birth', 'member:bank': 'Member check: bank details', 'member:bank_number': 'Member check: bank account number', 'member:policy': 'Member check: policy number', 'member:balance': 'Member check: balance', 'member:exclusion': 'Member check: exclusion in IAS', 'member:contract_exclusion': 'Member check: policy contract exclusion', 'member:same_date_claim': 'Member check: claim with the same incurred date', 'member:ref_no': 'Member check: member of the IAS claim' };
+const MEMBER_ITEM_LABELS = { 'member:name': 'Member check: claimant name', 'member:dob': 'Member check: date of birth', 'member:bank': 'Member check: bank details', 'member:bank_number': 'Member check: bank account number', 'member:policy': 'Member check: policy number', 'member:balance': 'Member check: balance', 'member:exclusion': 'Member check: exclusion in IAS', 'member:contract_exclusion': 'Member check: policy contract exclusion', 'member:same_date_claim': 'Member check: claim with the same incurred date', 'member:ref_no': 'Member check: member of the IAS claim' };
 // Not member:bank: a bank difference is a warning that never holds the case (SYSTEM_5 bank check), so nothing to mark OK.
 const ACCEPTABLE_MEMBER_ITEMS = new Set(Object.keys(MEMBER_ITEM_LABELS).filter((item) => item !== 'member:bank'));
 
@@ -130,6 +130,18 @@ function memberRefNoIssue({ formNrc, memberRefNo, iasMemberRefNo, foundByRefNo }
     reason: foundByRefNo
       ? `The claim form NRC ${formMember} is not the member of the IAS claim (${claimMember}). IAS has no member under the form's NRC, so the member was checked by ${claimMember}.`
       : `IAS found member ${formMember} under the claim form NRC, but the IAS claim is for member ${claimMember}. The documents may be another member's.`,
+  };
+}
+
+// The claimant name on the claim form against the IAS member name (MBR_LAST_NAME holds the full name), owner 2026-12-29: a
+// form with a parent's NRC and a child's name finds the parent. judgment: identityJudgment.js personMatch (titles,
+// capitals and spaces do not count); an unsure answer stops the case too. The reason has the two names and not the
+// AI's words, so a person's Mark OK stays while the names are the same.
+function memberNameIssue(claimantName, iasName, judgment) {
+  return judgment?.consistent === true ? null : {
+    item: 'member:name',
+    reasonCode: 'MEMBER_DETAILS_MISMATCH',
+    reason: `Claimant name "${claimantName}" on the claim form differs from the IAS member name "${iasName}".`,
   };
 }
 
@@ -273,4 +285,4 @@ function evaluate(extractedFields, iasResponse, extraIssues = [], off = new Map(
   return { outcome: 'MEMBER_VERIFIED', reasonCode: null, checks, reason: null, ...(accepted.length ? { accepted } : {}), ...(bankWarning ? { bankWarning } : {}), ...(bankNote ? { bankNote } : {}) };
 }
 
-module.exports = { evaluate, memberRefNoIssue, idKey, ACCEPTABLE_MEMBER_ITEMS, MEMBER_ITEM_LABELS };
+module.exports = { evaluate, memberRefNoIssue, memberNameIssue, idKey, ACCEPTABLE_MEMBER_ITEMS, MEMBER_ITEM_LABELS };

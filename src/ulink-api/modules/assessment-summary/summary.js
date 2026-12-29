@@ -60,6 +60,7 @@ const MEMBER_REVIEW = {
 
 const MEMBER_CHECK_LABELS = {
   coverageActive: 'coverage active',
+  nameMatch: 'claimant name',
   dobMatch: 'date of birth',
   bankNameMatch: 'bank name',
   bankAccountNameMatch: 'bank account name',

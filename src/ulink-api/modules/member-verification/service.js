@@ -2,18 +2,19 @@ const { laneWhere, laneOrder } = require('../review-lane/marker');
 const { sequelize, Sequelize, Case, CaseEvent } = require('../../db/models');
 const config = require('../../config');
 const { getMemberInfo } = require('./iasClient');
-const { evaluate, memberRefNoIssue, idKey } = require('./checks');
+const { evaluate, memberRefNoIssue, memberNameIssue, idKey } = require('./checks');
 const { checkExclusions } = require('./exclusionFlags');
 const { checkBenefitEligibility } = require('./benefitEligibility');
 const { checkMemberBalance, balanceIssue } = require('./memberBalance');
 const { checkMemberExclusions } = require('./memberExclusion');
 const { checkSameDateClaims } = require('./sameDateClaims');
+const { entityMatch, personMatch, rememberedMatch } = require('../document-checking/identityJudgment');
 const { lastReadSettings } = require('../settings/settings');
 const { switchedOff, offNote } = require('../ai-checklist/switches');
 const { CHECKS } = require('../ai-checklist/catalog');
 
 // A member check's comparison in checks.hard (a switched-off check's is dropped, so it never reads as a match).
-const HARD_CHECK_OF = { 'member:dob': ['dobMatch'], 'member:policy': ['policyNoMatch'], 'member:bank': ['bankNameMatch', 'bankAccountNameMatch', 'bankAccountNumberMatch'] };
+const HARD_CHECK_OF = { 'member:name': ['nameMatch'], 'member:dob': ['dobMatch'], 'member:policy': ['policyNoMatch'], 'member:bank': ['bankNameMatch', 'bankAccountNameMatch', 'bankAccountNumberMatch'] };
 const { queueDedupedTask } = require('../shared/emailTaskQueue');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
 const { caseBasics } = require('../assessment-summary/journey');
@@ -90,7 +91,16 @@ async function checkCase(caseRecord) {
   const refNo = caseRecord.memberRefNo && iasResponse?.success === true && !off.has('member:ref_no')
     ? memberRefNoIssue({ formNrc: memberNrc, memberRefNo: caseRecord.memberRefNo, iasMemberRefNo: iasResponse.payload?.member?.MBR_REF_NO, foundByRefNo })
     : null;
-  const extra = [refNo, issue, sameDate?.issue, exclusions?.issue].filter(Boolean);
+  // The claimant name against the IAS member name (member:name). The AI is asked only when the title and spacing rule does
+  // not decide, and its answer is kept for the next run: an unsure one too, as a difference, so a case waiting for a person
+  // never passes on a later answer. Not compared when either name is missing.
+  const claimantName = extractedFields.claimant?.claimant_name;
+  const iasName = iasResponse?.payload?.member?.MBR_LAST_NAME;
+  const names = rememberedMatch(caseRecord.memberVerifyResult?.nameComparisons,
+    async (a, b) => (await entityMatch(a, b)) ?? { consistent: false, confidence: null, reason: 'The AI was not sure.' });
+  const compareNames = iasResponse?.success === true && !off.has('member:name') && [claimantName, iasName].every((name) => /\p{L}/u.test(name ?? ''));
+  const nameIssue = compareNames ? memberNameIssue(claimantName, iasName, await personMatch(claimantName, iasName, names.match)) : null;
+  const extra = [refNo, nameIssue, issue, sameDate?.issue, exclusions?.issue].filter(Boolean);
   let result = evaluate(extractedFields, iasResponse, extra, off);
   // The policy contract exclusion (SOP §6.3; SYSTEM_5 contract exclusion, owner 2026-10-27): only once the other member
   // checks pass — a case still failing on e.g. a DOB mismatch is checked again on a later run anyway. A match is one more
@@ -103,6 +113,8 @@ async function checkCase(caseRecord) {
   if (contract?.issue) result = evaluate(extractedFields, iasResponse, [...extra, contract.issue], off);
   // Ran with nothing to judge (no diagnosis or treatment text): nothing is kept. Not run: the last answer is kept.
   const contractExclusion = contractRuns ? (contract ? { fingerprint: contract.fingerprint, flag: contract.flag } : { fingerprint: null, flag: null }) : previousContract;
+  if (result.checks.hard) result.checks.hard.nameMatch = compareNames ? !nameIssue : null;
+  if (names.comparisons.length) result.nameComparisons = names.comparisons;
   if (contractExclusion) result.contractExclusion = contractExclusion;
   if (sameDate) result.sameDateClaims = { checked: sameDate.checked, note: sameDate.note, matches: sameDate.matches };
   if (exclusions) result.exclusions = { checked: exclusions.checked, note: exclusions.note, fingerprint: exclusions.fingerprint, events: exclusions.events };

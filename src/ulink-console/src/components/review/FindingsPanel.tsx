@@ -631,6 +631,7 @@ export function FindingsPanel({
                       ? <span className="rounded-full bg-ulink-teal/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ulink-teal-dark">Decided</span>
                       : <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800"><AlertTriangle size={12} /> Needs your decision</span>)}
                     <span className="font-medium text-slate-800">{o.label}</span>
+                    {o.item === 'member:balance' && <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-red-700">Suggestion to reject</span>}
                   </div>
                   <ReasonText text={o.note} />
                   {check && (
