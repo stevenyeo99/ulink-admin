@@ -178,6 +178,36 @@ describe('extractFields', () => {
       expect(hold(doubtful)).toBe(false);
     });
 
+    it('another date on a medical page that matches the form and a voucher is shown, never saved', async () => {
+      synthesizeJson.mockReset();
+      const twoPages = async (kind, voucherDate = '2026-10-12', other = { raw: '12.10.26', kind: 'visit', where: '' }, corrected = null) => {
+        synthesizeJson.mockResolvedValueOnce({
+          ...visit('2026-10-12'), invoices: { items: [{ date: voucherDate, subtotal: 100 }] },
+          medical_record: { present: true, legible: true, presence_confidence: 0.9, date: '2026-09-04' }, field_evidence: [],
+          document_list: [{ kind: 'consultation_note', page: 'a.pdf - page 2', date: '2026-09-04' }, { kind, page: 'a.pdf - page 4', date: null }],
+        });
+        const chunks = [];
+        const extra = [];
+        pushPage(chunks, extra, 'a.pdf', { pageNumber: 2, text: 'x', turned: null, ocr: null, dates: [{ raw: '4 SEP 2026', kind: 'visit', where: '' }] });
+        pushPage(chunks, extra, 'a.pdf', { pageNumber: 4, text: 'x', turned: null, ocr: null, dates: [other] });
+        const { extractedFields: fields } = await extractFields(chunks, route, extra);
+        expect(fields.medical_record.date).toBe('2026-09-04');
+        return shown(corrected ? applyCorrection(fields, corrected) : fields);
+      };
+      const shown = (fields) => line(forCasePage({ checklist: check(fields) }, fields).checklist, 'TREATMENT_DATE_INCONSISTENT');
+      const found = await twoPages('consultation_note');
+      expect(found.note).toContain('reads "4 SEP 2026". The photo on a.pdf - page 4 also shows "12.10.26", which matches the claim form and a voucher (2026-10-12).');
+      expect(found.pages).toContainEqual({ what: 'Matching date', page: 'a.pdf - page 4' });
+      // On an invoice, with no voucher of that day, or the next appointment: not a candidate.
+      for (const args of [['itemized_invoice'], ['consultation_note', '2026-10-11'], ['consultation_note', '2026-10-12', { raw: '12.10.26', kind: 'follow_up', where: '' }]]) {
+        expect((await twoPages(...args)).note).not.toContain('also shows');
+      }
+      // A person corrected the claim date: the match with the old one is gone.
+      const later = await twoPages('consultation_note', undefined, undefined, { kind: 'value', item: 'claim.appointment_date', corrected: '2026-10-05', by: 'A', reason: 'read on the form' });
+      expect(later).toMatchObject({ passed: false, note: expect.not.stringContaining('also shows') });
+      expect(later.pages ?? []).not.toContainEqual(expect.objectContaining({ what: 'Matching date' }));
+    });
+
     it('no medical record, but a photo page shows the visit date: the finding names that page', async () => {
       synthesizeJson.mockReset();
       const photoPage = async (kind, raw, others = []) => {

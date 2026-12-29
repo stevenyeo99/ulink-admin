@@ -1320,6 +1320,14 @@ const percent = (confidence) => `${Math.round(confidence * 100)}%`;
 // At or below the AI confidence threshold (System settings) — the same test as assessment-summary's isLowConfidence.
 const isUnsure = (confidence) => typeof confidence === 'number' && confidence <= lastReadSettings().aiConfidenceThreshold;
 
+// Another date that matches the claim form and a voucher (claim-recognition/service.js matchingRecordDate): only while
+// both still have it, as a person can correct them.
+function recordDateMatch(fields, evidence) {
+  const claimDate = fields.claim?.accident_date || fields.claim?.appointment_date;
+  const { match } = evidence || {};
+  return match && match.date === claimDate && (fields.invoices?.items || []).some((item) => item.date === match.date) ? match : null;
+}
+
 // Every value the AI gave evidence for: { field, label, value, confidence, reason, page, voucher? }. Vouchers as
 // "voucher N" (voucher: the item, so a check can pick the vouchers it compared). One entry per field: when the AI
 // repeats a field, the less sure entry is kept. Only confidence / reason / page are taken from the AI's evidence.
@@ -1334,6 +1342,7 @@ function evidenceEntries(fields) {
     field: e.field, label: FIELD_LABELS[e.field], value: valueAt(fields, e.field) ?? null,
     confidence: e.confidence ?? null, reason: e.reason ?? null, page: e.page ?? null,
     ...(e.photo && { photo: e.photo }),
+    ...(recordDateMatch(fields, e) && { match: e.match }),
   }));
   const vouchers = (fields.invoices?.items || []).map((item, i) => (item.evidence ? {
     field: `voucher ${i + 1}`,
@@ -1354,11 +1363,11 @@ const photoDoubt = (entry) => Boolean(entry?.photo) && entry.confidence === 0;
 const RECORD_DATE_CHECKS = ['NO_MEDICAL_REPORT', 'TREATMENT_DATE_INCONSISTENT', 'INVOICE_DATE_INCONSISTENT'];
 // off: the checks turned off on the AI checklist page, which report nothing (switches.js).
 function withPhotoDate(checklist, entries, off) {
-  const entry = entries.find((e) => e.field === 'medical_record.date' && e.photo);
+  const entry = entries.find((e) => e.field === 'medical_record.date' && (e.photo || e.match));
   const code = entry && RECORD_DATE_CHECKS.find((c) => !off.has(c) && checklist.some((item) => item.code === c && item.passed === false));
   if (!code) return checklist;
   return checklist.map((item) => (item.code !== code ? item : {
-    ...item, note: [item.note ?? item.reason, entry.photo].filter(Boolean).join(' '), ...(photoDoubt(entry) && { usedFields: [entry.field] }),
+    ...item, note: [item.note ?? item.reason, entry.photo, entry.match?.text].filter(Boolean).join(' '), ...(photoDoubt(entry) && { usedFields: [entry.field] }),
   }));
 }
 
@@ -1526,6 +1535,9 @@ function pagesFor(item, fields) {
   } else if (item.code === 'DOCUMENT_DATES') {
     pages = (item.undated || []).flatMap((g) => g.pages.map((page) => ({ what: capitalized(g.label), page })));
   }
+  const match = item.code === 'TREATMENT_DATE_INCONSISTENT' && item.passed === false && Array.isArray(fields.field_evidence)
+    && recordDateMatch(fields, fields.field_evidence.find((e) => e.field === 'medical_record.date'));
+  if (match) pages.push({ what: 'Matching date', page: match.page });
   const seen = new Set();
   return pages.filter((p) => !seen.has(`${p.what}|${p.page}`) && seen.add(`${p.what}|${p.page}`));
 }

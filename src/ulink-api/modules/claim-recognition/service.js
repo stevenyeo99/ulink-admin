@@ -698,7 +698,7 @@ async function applyMedicalRecordFallback(fields, transcriptChunks, extraReading
 // No medical record date, but a page that can be the record shows the visit date on its photo (AYA-CL-26034880: the AI
 // listed the doctor's page as "other"). Not on a vision claim with an eye test slip: that slip is its medical record.
 function missedRecordDate(fields, read, label) {
-  const visit = fields.claim?.accident_date || fields.claim?.appointment_date;
+  const visit = visitDate(fields);
   const listed = new Map((fields.document_list || []).filter((d) => d.page).map((d) => [label(d.page), d.kind]));
   if (!visit || [...listed.values()].includes('eye_test_slip')) return fields;
   const canBeRecord = (kind) => kind === 'other' || kind === 'medical_book_cover' || MEDICAL_KINDS.has(kind);
@@ -707,6 +707,19 @@ function missedRecordDate(fields, read, label) {
   const [page, dates] = found;
   const reason = `No medical record date was saved, but the photo on ${page} reads ${datesLike(visit, dates)}, the visit date: look if this page is the medical record.`;
   return replaceEvidence(fields, 'medical_record.date', { page, confidence: 0, reason, photo: reason });
+}
+
+const visitDate = (fields) => fields.claim?.accident_date || fields.claim?.appointment_date;
+
+// Another date on a medical page that matches the claim form and a voucher, while another one was saved (users,
+// 2026-12-29; AYA-CL-26043951: 4 Sep saved, page 4 shows 12.10.26). Shown to the person, never saved by itself: the record
+// can really be of another day (AYA-CL-26021418), or the date can match by chance. Not on an invoice or a receipt.
+function matchingRecordDate(fields, read, label) {
+  const visit = visitDate(fields);
+  if (!visit || visit === fields.medical_record?.date || !(fields.invoices?.items || []).some((item) => item.date === visit)) return null;
+  const page = (fields.document_list || []).filter((d) => d.page && MEDICAL_KINDS.has(d.kind)).map((d) => label(d.page))
+    .find((p) => datesLike(visit, read.get(p)));
+  return page ? { date: visit, page, text: `The photo on ${page} also shows ${datesLike(visit, read.get(page))}, which matches the claim form and a voucher (${visit}).` } : null;
 }
 
 // The saved medical record date against the photo of its own page (pageDates.js). Not on it: the value is marked unsure,
@@ -723,15 +736,19 @@ function checkRecordDate(fields, extraReadings) {
   if (!date) return missedRecordDate(fields, read, label);
   const pages = (evidence?.page ? [evidence] : (sameDay.length ? sameDay : medical)).map((d) => label(d.page));
   // A page with no photo reading (typed, or the reading failed) can hold the date: no doubt then.
+  const match = matchingRecordDate(fields, read, label);
+  const withMatch = (photo) => ({ ...(photo && { photo }), ...(match && { match }) });
   const shown = pages.find((page) => datesLike(date, read.get(page)));
   if (shown) {
     const photo = `The photo on ${shown} reads ${datesLike(date, read.get(shown))}.`;
-    return replaceEvidence(fields, 'medical_record.date', { confidence: null, reason: null, ...evidence, page: shown, photo });
+    return replaceEvidence(fields, 'medical_record.date', { confidence: null, reason: null, ...evidence, page: shown, ...withMatch(photo) });
   }
-  if (!pages.length || !pages.every((page) => read.has(page))) return fields;
+  if (!pages.length || !pages.every((page) => read.has(page))) {
+    return match ? replaceEvidence(fields, 'medical_record.date', { confidence: null, reason: null, page: null, ...evidence, ...withMatch(null) }) : fields;
+  }
   const [page] = pages;
   const reason = recordDateDoubt(date, read.get(page));
-  return replaceEvidence(fields, 'medical_record.date', { page, confidence: 0, reason, photo: reason });
+  return replaceEvidence(fields, 'medical_record.date', { page, confidence: 0, reason, ...withMatch(reason) });
 }
 
 /**
