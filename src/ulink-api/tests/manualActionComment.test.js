@@ -9,7 +9,7 @@ jest.mock('../db/models', () => {
     Case: { findByPk: jest.fn(), update: jest.fn().mockResolvedValue([1]) },
     CaseEvent: { create: jest.fn(async (row) => events.push(row)) },
     ApiCaseStep: { findOne: jest.fn(), create: jest.fn() },
-    CaseRequest: { update: jest.fn(async () => [1]) },
+    CaseRequest: { update: jest.fn(async () => [1]), findAll: jest.fn(async () => []) },
   };
 });
 jest.mock('../modules/document-checking/service', () => ({ releaseMissingDocumentsEmail: jest.fn().mockResolvedValue(true) }));
@@ -101,7 +101,7 @@ describe('send the request to the customer (held email)', () => {
 
   it('API case: the comment is in the case history and on the review step', async () => {
     Case.findByPk.mockResolvedValue({ id: 'case-1', source: 'API', currentStatus: 'API_DOCUMENTS_REVIEW' });
-    ApiCaseStep.findOne.mockResolvedValue({ output: { heldEmail: { taskType: 'MISSING_DOCUMENTS' } } });
+    ApiCaseStep.findOne.mockResolvedValue({ output: { heldEmail: { taskType: 'MISSING_DOCUMENTS', payload: { issues: ['No Medical Report(s)'] } } } });
     const res = await call(releaseMissingDocuments, { comment: 'Checked page 3 — no medical report' });
     expect(res.body).toEqual({ caseId: 'case-1', currentStatus: 'API_INCOMPLETE' });
     expect(events[0].message).toBe('Missing-documents request released by Ops (ops1) after review — comment: Checked page 3 — no medical report');
@@ -110,7 +110,7 @@ describe('send the request to the customer (held email)', () => {
 
   it('API case with a held request alone (no documents, a reminder): back to where the request left it', async () => {
     Case.findByPk.mockResolvedValue({ id: 'case-1', source: 'API', currentStatus: 'API_REQUEST_REVIEW' });
-    ApiCaseStep.findOne.mockResolvedValue({ output: { heldEmail: { taskType: 'MISSING_DOCUMENTS' }, releaseTo: 'API_NO_DOCUMENTS' } });
+    ApiCaseStep.findOne.mockResolvedValue({ output: { heldEmail: { taskType: 'MISSING_DOCUMENTS', payload: { issues: ['No Medical Report(s)'] } }, releaseTo: 'API_NO_DOCUMENTS' } });
     const res = await call(releaseMissingDocuments, { comment: 'No documents in IAS either' });
     expect(res.body).toEqual({ caseId: 'case-1', currentStatus: 'API_NO_DOCUMENTS' });
     expect(Case.update).toHaveBeenCalledWith(expect.objectContaining({ currentStatus: 'API_NO_DOCUMENTS' }), expect.objectContaining({ where: expect.objectContaining({ currentStatus: 'API_REQUEST_REVIEW' }) }));

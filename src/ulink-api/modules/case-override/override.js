@@ -20,6 +20,9 @@ const OVERRIDE_TARGETS = {
   // API: the member replied without files to a suspended claim, and a person finds the reply enough (owner, 2026-12-21)
   // → revision without suspense. Only after a suspended claim: see overrideCheck.
   API_REQUEST_REVIEW: 'API_DOCUMENTS_VERIFIED',
+  // API: waiting for the customer, and nothing is needed from them any more (owner, 2026-12-29), as INCOMPLETE above
+  // → revision without suspense.
+  API_CLAIM_SUSPENDED: 'API_DOCUMENTS_VERIFIED',
 };
 
 // Which check an override of each status skips — matches the assessment summary's `area`, so the
@@ -33,6 +36,7 @@ const OVERRIDE_AREAS = {
   DOCUMENTS_UNSURE: 'documents',
   API_DOCUMENTS_UNSURE: 'documents',
   API_REQUEST_REVIEW: 'documents',
+  API_CLAIM_SUSPENDED: 'documents',
 };
 
 // Why the reviewer thinks the check was wrong — one click, and the start of the AI accuracy data.

@@ -2,7 +2,7 @@
 // claim creation. The IAS client is mocked; no real IAS write.
 
 jest.mock('../modules/api-claim-revision/iasClient', () => ({ reviseClaim: jest.fn() }));
-jest.mock('../db/models', () => ({ Case: { update: jest.fn() } }));
+jest.mock('../db/models', () => ({ Case: { update: jest.fn() }, ApiCaseStep: { create: jest.fn() }, CaseEvent: { findAll: jest.fn(async () => []), findOne: jest.fn(async () => null) } }));
 
 const { reviseClaim } = require('../modules/api-claim-revision/iasClient');
 const { job } = require('../modules/api-claim-revision/service');
@@ -105,13 +105,27 @@ it('lets a technical failure throw, so the runner retries it next run', async ()
 
 it("a reviewer's open lines (SYSTEM_4 E4-28): the suspended team email names them, keyed like the request's own email", async () => {
   reviseClaim.mockResolvedValue({ success: true });
-  const documentCheckResult = { passed: true, issues: [], checklist: [{ code: 'PERSON_REQUEST', passed: false, requests: [{ text: 'Treatment date on the eye test record' }] }] };
+  const documentCheckResult = { passed: false, issues: ['No Medical Report(s)'], checklist: [{ code: 'PERSON_REQUEST', passed: false, requests: [{ text: 'Treatment date on the eye test record' }] }] };
   const result = await job.process({ caseRecord, input: { ...inputWith({ isSuspense: 'Y', isStp: false }), 'api-document-checking': { documentCheckResult } } });
+  expect(result.save).toBeUndefined(); // already asked with the request itself
   expect(result.output.email).toMatchObject({
     taskType: 'DOCUMENTS_INCOMPLETE',
-    payload: { issues: [], requested: ['Treatment date on the eye test record'] },
-    dedupeKey: 'requested|Treatment date on the eye test record|',
+    payload: { issues: ['No Medical Report(s)'], requested: ['Treatment date on the eye test record'] },
+    dedupeKey: 'requested|Treatment date on the eye test record|No Medical Report(s)',
   });
+  // Added at claim preparation (unasked): the customer's request is saved with it, dated before the revision step, so it
+  // is sent first and opens the ticket. The documents a person overrode are not asked for.
+  const { ApiCaseStep, CaseEvent } = require('../db/models');
+  const added = { ...inputWith({ isSuspense: 'Y', isStp: false }), 'api-document-checking': { documentCheckResult, unasked: ['Treatment date on the eye test record'] } };
+  await (await job.process({ caseRecord, input: added })).save('tx');
+  expect(ApiCaseStep.create.mock.calls[0][0].output.email.payload.issues).toEqual(['No Medical Report(s)', 'Treatment date on the eye test record']);
+  ApiCaseStep.create.mockClear();
+  CaseEvent.findAll.mockResolvedValueOnce([{ reasonCode: 'MANUAL_OVERRIDE', prevStatus: 'API_DOCUMENTS_REVIEW', createdAt: 'T', message: 'x' }]);
+  await (await job.process({ caseRecord, input: added })).save('tx');
+  expect(ApiCaseStep.create).toHaveBeenCalledWith(expect.objectContaining({
+    job: 'case-review', createdAt: expect.any(Date),
+    output: { email: expect.objectContaining({ taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: { issues: ['Treatment date on the eye test record'] } }) },
+  }), { transaction: 'tx' });
 });
 
 it('saves the paid and rejected amounts with the status move for an STP claim only', async () => {

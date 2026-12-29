@@ -12,9 +12,10 @@ jest.mock('../modules/console-upload/mergePdf', () => ({ mergeToPdf: jest.fn(asy
 jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn(async () => ({ apiSendMissingDocumentsEmail: true })) }));
 jest.mock('../modules/email-intake/service', () => ({ notConfiguredReason: jest.fn(async () => null) }));
 jest.mock('../db/models', () => {
-  const state = { messages: [], attachments: [], steps: [], documents: [] };
+  const state = { messages: [], attachments: [], steps: [], documents: [], requests: [] };
   return {
     state,
+    CaseRequest: { findAll: jest.fn(async () => state.requests) },
     EmailThread: { findAll: jest.fn(async ({ where }) => (where.caseId === 'case-1' ? [{ id: 'thread-1' }] : [])) },
     EmailMessage: {
       findAll: jest.fn(async ({ where }) => state.messages.filter((m) => where.threadId.includes(m.threadId) && m.direction === where.direction)),
@@ -120,6 +121,13 @@ it('a reply that brings nothing new: the reminder of the last list waits for a p
     },
   });
   expect(result.save).toBeUndefined();
+});
+
+it("the reminder repeats a reviewer's line sent after claim preparation, without a line marked done", async () => {
+  state.steps.push({ job: 'case-review', status: 'DONE', output: { email: { taskType: 'MISSING_DOCUMENTS', payload: { issues: ['Treatment date?', 'Old question'] } } } });
+  state.requests.push({ text: 'Treatment date?', doneAt: null }, { text: 'Old question', doneAt: 'T' });
+  reply('msg-1');
+  expect((await job.process({ caseRecord: suspended, input: {} })).output.heldEmail.payload.issues).toEqual(['Treatment date?']);
 });
 
 it('a refused file keeps the case waiting, marks the reply handled and emails the team', async () => {

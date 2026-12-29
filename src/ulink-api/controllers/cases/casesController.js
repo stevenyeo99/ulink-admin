@@ -27,7 +27,7 @@ const { claimView, activeClaims, endClaim } = require('../../modules/case-claim/
 const { workingDaysSince } = require('../../modules/shared/workingDays');
 const { getSettings, lastReadSettings } = require('../../modules/settings/settings');
 const { CaseClaim } = require('../../db/models');
-const { requestsInfo, closeRequests, refreshRequestLine } = require('../../modules/case-requests/requests');
+const { requestsInfo, closeRequests, refreshRequestLine, withoutClosedLines } = require('../../modules/case-requests/requests');
 
 const BLOCK_NAME = 'case-review';
 
@@ -458,7 +458,7 @@ async function getCase(req, res) {
   // Email cases get them at their next document check.
   fields.documentCheckResult = forCasePage(withEditItems(fields.documentCheckResult, fields.extractedFields), fields.extractedFields);
   const consoleUploadReason = consoleUploadReasonOf(apiSteps);
-  res.json({ case: fields, events, documents, apiSteps, ...reviewInfo(fields), retry: retryOptions(caseRecord.currentStatus, { consoleUploadReason }), corrections: await correctionsInfo(caseRecord, fields), requests: await requestsInfo(caseRecord), claim });
+  res.json({ case: fields, events, documents, apiSteps, ...reviewInfo(fields), retry: retryOptions(caseRecord.currentStatus, { consoleUploadReason }), corrections: await correctionsInfo(caseRecord, fields), requests: await requestsInfo(fields), claim });
 }
 
 /**
@@ -709,15 +709,17 @@ async function retryCase(req, res) {
 }
 
 // The released request goes out now, not on the next pipeline run (owner, 2026-12-15), and the Freshdesk ticket follows
-// (JD1-Pending Doc). Each part takes the lock of its own pipeline step, so it never runs beside it: a busy lock leaves
+// (JD1-Pending Doc). API: only for a case the review lane does not take (API_NO_DOCUMENTS). Each part takes the lock of its own pipeline step, so it never runs beside it: a busy lock leaves
 // that part to the next pipeline run. The email review lane cannot do it: INCOMPLETE waits for the customer, so a marked
 // case there leaves the lane before any round.
-async function sendReleasedEmailNow(caseId) {
+async function sendReleasedEmailNow(caseId, source = 'EMAIL') {
   const jobLock = require('../../jobs/jobLock');
   const ticketUpdate = require('../../modules/freshdesk-ticket-update/service');
+  const api = source === 'API';
   const parts = [
-    ['email-sender-document-checking', () => require('../../modules/email-sender/service').run({ taskTypes: ['MISSING_DOCUMENTS'], caseIds: [caseId] })],
-    ...(ticketUpdate.notConfiguredReason() ? [] : [['freshdesk-ticket-update', () => ticketUpdate.run()]]),
+    api ? ['api-email-sender', () => require('../../modules/api-email-sender/service').run({ caseIds: [caseId] })]
+      : ['email-sender-document-checking', () => require('../../modules/email-sender/service').run({ taskTypes: ['MISSING_DOCUMENTS'], caseIds: [caseId] })],
+    ...(ticketUpdate.notConfiguredReason() ? [] : [[api ? 'api-freshdesk-ticket-update' : 'freshdesk-ticket-update', () => ticketUpdate.run({ source })]]),
   ];
   for (const [lock, work] of parts) {
     if (!(await jobLock.acquire(lock))) continue;
@@ -762,8 +764,10 @@ async function releaseMissingDocuments(req, res) {
   const released = `Missing-documents request released by ${operator} after review`;
   // The newest step that holds one: a later reply with nothing new saves a step with no heldEmail.
   const holder = await ApiCaseStep.findOne({ where: { caseId: caseRecord.id, job: HOLDS_REQUEST, status: 'DONE', [Op.and]: [literal("output ? 'heldEmail'")] }, order: [['createdAt', 'DESC']] });
-  const heldEmail = holder?.output?.heldEmail;
-  if (!heldEmail) return res.status(409).json({ error: { message: 'No held email found for this case.', status: 409 } });
+  if (!holder?.output?.heldEmail) return res.status(409).json({ error: { message: 'No held email found for this case.', status: 409 } });
+  // A reviewer line marked done meanwhile is not asked for again.
+  const heldEmail = await withoutClosedLines(caseRecord.id, holder.output.heldEmail);
+  if (!heldEmail) return res.status(409).json({ error: { message: 'Every line of this request is marked done, so there is nothing to ask. Override the check to continue.', status: 409 } });
   const from = caseRecord.currentStatus;
   const to = holder.output.releaseTo || 'API_INCOMPLETE';
   const now = new Date();
@@ -810,4 +814,4 @@ async function uploadCaseDocuments(req, res) {
   }
 }
 
-module.exports = { retryCase, requiredComment, getCaseStatuses, getOverview, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, releaseMissingDocuments, uploadCaseDocuments, OVERRIDE_TARGETS, REVIEWABLE_STATUSES };
+module.exports = { retryCase, sendReleasedEmailNow, requiredComment, getCaseStatuses, getOverview, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, releaseMissingDocuments, uploadCaseDocuments, OVERRIDE_TARGETS, REVIEWABLE_STATUSES };

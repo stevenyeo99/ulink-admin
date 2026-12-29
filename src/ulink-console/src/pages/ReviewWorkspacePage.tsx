@@ -125,7 +125,7 @@ export function ReviewWorkspacePage() {
     && Boolean(caseRecord.preparationPreview?.claimPrepMeta) && !caseRecord.preparationPreview?.error;
   // New request lines are added in the findings ("Your own request lines") and saved with the decisions: the same
   // condition as FindingsPanel's section. Then "Ask for more information" keeps only the lines already asked.
-  const linesInFindings = corrections.allowed && isSuperAdmin() && requests.allowed && !requests.stays && !atPreparationStop;
+  const linesInFindings = corrections.allowed && isSuperAdmin() && requests.allowed && requests.withFindings && !atPreparationStop;
 
   // "✓ Right" (E5b): recorded as learning data; the list refreshes to show it.
   const me = getSession()?.user.username;
@@ -275,8 +275,8 @@ export function ReviewWorkspacePage() {
             saveBelow={atPreparationStop || claimAtDocumentStop}
             claimBelow={claimAtDocumentStop}
             status={caseRecord.currentStatus}
-            // The review page's save moves the case back to the document check; where it stays, lines are added on the case page.
-            requestsAllowed={requests.allowed && !requests.stays}
+            // The review page's save moves the case back to the document check; at the preparation stop and while the case waits for the customer, under Ask for more information below (owner, 2026-12-29).
+            requestsAllowed={requests.allowed && requests.withFindings}
             openRequestLines={requests.open.map((r) => r.text)}
           />
           {/* Right under the findings at the one-review document stop: part 2 of the review, with the one save. */}
@@ -292,7 +292,7 @@ export function ReviewWorkspacePage() {
           {isSuperAdmin() && <CaseOverridePanel key={`override-${id}`} caseRecord={caseRecord} override={override} summary={assessmentSummary} onSaved={setSaved} heldActions={false} closed />}
           {/* Each finding is corrected in place (Edit / Mark OK / Mark wrong); here only the corrections made so far. */}
           <CaseCorrectionPanel key={`corrections-${id}`} caseId={id} corrections={corrections} />
-          <ReviewerChecklistPanel key={`requests-${id}`} caseId={id} requests={requests} addLines={!linesInFindings} pendingLines={newRequestLines} draftClosed markedOk={markedOk} />
+          <ReviewerChecklistPanel key={`requests-${id}`} caseId={id} requests={requests} threads={caseRecord.EmailThreads} addLines={!linesInFindings} pendingLines={newRequestLines} draftClosed markedOk={markedOk} />
         </section>
       </div>
     </div>

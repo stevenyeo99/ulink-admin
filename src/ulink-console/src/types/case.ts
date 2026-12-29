@@ -53,6 +53,8 @@ export interface ListCasesResponse {
 }
 
 export interface ChecklistItem {
+  /** PERSON_REQUEST only: the reviewer's own open lines. */
+  requests?: { text: string }[];
   code?: string;
   label: string;
   passed: boolean | null;
@@ -227,6 +229,7 @@ export interface EmailMessage {
   subject: string | null;
   bodyText: string | null;
   receivedAt: string | null;
+  status: string;
   EmailAttachments: EmailAttachment[];
 }
 
@@ -419,6 +422,8 @@ export interface RequestsInfo {
   allowed: boolean;
   /** Saving keeps the case at its status (the claim preparation stop); otherwise it moves to wait for documents. */
   stays: boolean;
+  /** The review page adds lines with its findings; false while the case waits for the customer (case page only). */
+  withFindings: boolean;
   /** Lines still open — the AI can't check them; a person confirms them. */
   open: { id: string; text: string; by: string; at: string }[];
 }

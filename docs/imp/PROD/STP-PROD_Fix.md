@@ -7,7 +7,6 @@ Meeting Note STP 2026-12-07
 6. existing pre-condition check (for individual policy holder type, VD to provide) = PENDING
 8. Fraud Case Training (with using sample, VD to provide) = PENDING
 10. Assesment Error (feedback from excel)
-12. Barcode, Sub Barcode not attach during claim revision
 
 
 Meeting Note STP 2026-12-11
@@ -41,6 +40,7 @@ Meeting Note STP 2026-12-07
 - Female: Ma / Daw
 Ko / Ma — commonly used for a polite, friendly tone.  
 U / Daw — more formal and respectful.
+12. Barcode, Sub Barcode not attach during claim revision = DONE (checked is included the sup barcode)
 
 Meeting Note STP 2026-12-11
 1. never select thailand zone plan (benefit plan) = DONE

@@ -8,6 +8,8 @@ jest.mock('../db/models', () => ({
   sequelize: { transaction: (fn) => fn('tx') },
   Case: { update: jest.fn().mockResolvedValue([1]), findAll: jest.fn() },
   CaseEvent: { create: jest.fn(), findAll: jest.fn().mockResolvedValue([]), findOne: jest.fn().mockResolvedValue(null) },
+  EmailThread: { findAll: jest.fn(async () => [{ id: 't1' }]) },
+  EmailMessage: { findOne: jest.fn(async () => null) }, // no customer reply
   Setting: { findAll: jest.fn(), upsert: jest.fn() },
   StpRule: { findAll: jest.fn() },
   StpBlockedDiagnosis: { findAll: jest.fn() },
@@ -118,13 +120,13 @@ describe('#2 email case: holding the customer email', () => {
     expect(Case.update).toHaveBeenCalledWith({ currentStatus: 'INCOMPLETE' }, expect.objectContaining({ where: { id: 'case-1', currentStatus: 'DOCUMENTS_REVIEW' } }));
     expect(taskTypes()).toEqual(['MISSING_DOCUMENTS']);
     // The list keeps its own key, so the same list is not sent twice.
-    expect(queueDedupedTask.mock.calls[0][1].dedupeKey).toBe('No medical report');
+    expect(queueDedupedTask.mock.calls[0][1].dedupeKey).toBe('No medical report|after:');
 
-    // A held reminder repeats the list already sent: its release gets its own key, so it goes out.
+    // The customer answered since (a text, or a wrong document): the same list has a new key, so it goes out again.
     jest.clearAllMocks();
-    require('../db/models').CaseEvent.findOne.mockResolvedValueOnce({ id: 'ev-7', reasonCode: 'REMINDER_HELD' });
+    require('../db/models').EmailMessage.findOne.mockResolvedValueOnce({ id: 'msg-7' });
     await documentChecking.releaseMissingDocumentsEmail(held, 'Ops (ops1)');
-    expect(queueDedupedTask.mock.calls[0][1].dedupeKey).toBe('reminder:ev-7');
+    expect(queueDedupedTask.mock.calls[0][1].dedupeKey).toBe('No medical report|after:msg-7');
 
     Case.update.mockResolvedValueOnce([0]); // moved meanwhile
     expect(await documentChecking.releaseMissingDocumentsEmail(held, 'Ops (ops1)')).toBe(false);

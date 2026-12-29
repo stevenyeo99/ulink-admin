@@ -1,5 +1,5 @@
 const { laneWhere, laneOrder } = require('../review-lane/marker');
-const { sequelize, Case, CaseEvent, AiFeedback } = require('../../db/models');
+const { sequelize, Case, CaseEvent, AiFeedback, EmailThread, EmailMessage } = require('../../db/models');
 const config = require('../../config');
 const { evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, documentListCheck, benefitTypeCheck, documentDatesCheck, formatCheck, fieldsReadCheck } = require('./checklist');
 const { applyVerdicts, correctionHold, askCovers, requestsReleased } = require('../ai-feedback/corrections');
@@ -12,7 +12,7 @@ const { overridesFromEvents } = require('../case-override/override');
 const { getSettings, DOCUMENT_EMAIL_SKIPPED } = require('../settings/settings');
 const { heldDocumentPoints, unsurePassedPoints } = require('./holdForReview');
 const { forCase } = require('../llm-calls/log');
-const { openRequests, withRequests, requestHold, requestedLines, requestedDedupeKey } = require('../case-requests/requests');
+const { openRequests, withRequests, requestHold, requestedLines, customerDedupeKey, requestedDedupeKey } = require('../case-requests/requests');
 
 const BLOCK_NAME = 'document-checking';
 
@@ -200,21 +200,25 @@ function issuesDedupeKey(issues) {
 // The customer email's list (both flows, and the email draft — E4-29): the missing items in their approved wording only,
 // as the ULINK staff write them (owner, 2026-10-19). The check's reasons stay for the reviewer — on the case page, in
 // the team emails and the IAS remark — because they name internal pages and files (they were in the customer list
-// from the 17/09 meeting, action 4, until then).
+// from the 17/09 meeting, action 4, until then). Then the reviewer's own open lines (owner, 2026-12-29: staff questions
+// go to the customer, on the same ticket). The one rule for what the customer is asked.
 function missingDocumentItems(result) {
-  return [...result.issues];
+  return [...result.issues, ...requestedLines(result)];
 }
 
-// dedupeKey: the release passes its own, so a person's send always goes out (a reminder repeats the same list).
-async function queueMissingDocumentsEmail(transaction, caseId, result, dedupeKey = issuesDedupeKey(result.issues)) {
+// The same list is sent once, and once more after each customer reply (owner, 2026-12-29: a wrong document, or a text):
+// the newest email from the customer is part of the key.
+async function queueMissingDocumentsEmail(transaction, caseId, result) {
   if ((await getSettings()).emailCustomerForDocuments === false) {
     await logEvent(transaction, { caseId, newStatus: 'MISSING_DOCUMENT_EMAIL_NOT_SENT', message: DOCUMENT_EMAIL_SKIPPED });
     return;
   }
+  const threads = await EmailThread.findAll({ where: { caseId }, attributes: ['id'], transaction });
+  const reply = await EmailMessage.findOne({ where: { threadId: threads.map((t) => t.id), direction: 'inbound' }, order: [['createdAt', 'DESC']], transaction });
   await queueDedupedTask(transaction, {
     caseId,
     taskType: 'MISSING_DOCUMENTS',
-    dedupeKey,
+    dedupeKey: `${customerDedupeKey(result)}|after:${reply?.id ?? ''}`,
     payload: { issues: missingDocumentItems(result) },
   });
 }
@@ -223,7 +227,7 @@ async function queueMissingDocumentsEmail(transaction, caseId, result, dedupeKey
 // for and why the case went this way, without opening the console. Same dedupe key as the customer
 // email, so the team hears about the same missing list once.
 // held: the AI's unsure points when the customer email is held for review (else null). requested: a reviewer's own
-// lines (SYSTEM_4 E4-28) — the team contacts the customer about them; part of the dedupe key, so a new list is sent.
+// lines (SYSTEM_4 E4-28), in the customer's email too; part of the dedupe key, so a new list is sent.
 // dedupeKey: a held reminder passes its own, so the team hears about each one.
 async function queueDocumentsIncompleteEmail(transaction, caseRecord, result, { status = 'INCOMPLETE', held = null, requested = null, dedupeKey = null } = {}) {
   const events = await CaseEvent.findAll({ where: { caseId: caseRecord.id, reasonCode: 'MANUAL_OVERRIDE' }, transaction });
@@ -231,11 +235,12 @@ async function queueDocumentsIncompleteEmail(transaction, caseRecord, result, { 
   await queueDedupedTask(transaction, {
     caseId: caseRecord.id,
     taskType: 'DOCUMENTS_INCOMPLETE',
-    dedupeKey: dedupeKey || (requested ? requestedDedupeKey(requested, result.issues) : issuesDedupeKey(result.issues)),
+    dedupeKey: dedupeKey || (requested ? requestedDedupeKey(requested, result.issues) : issuesDedupeKey(held ? missingDocumentItems(result) : result.issues)),
     payload: {
       caseId: caseRecord.id,
       issues: result.issues,
       held,
+      ...(held ? { draftItems: missingDocumentItems(result) } : {}),
       ...(requested ? { requested } : {}),
       assessment: assessmentSummaryText(buildAssessmentSummary(fields, { overrides: overridesFromEvents(events) })),
     },
@@ -295,11 +300,11 @@ async function persistOutcome(caseRecord, rawOutcome) {
     // (17/09 meeting, action 6).
     if (!outcome.result.passed) {
       if (!held) await queueMissingDocumentsEmail(transaction, caseRecord.id, outcome.result);
-      // A released request (Ask the customer): the team email names the reviewer's own lines too (they are never in the
-      // customer's email).
+      // A released request (Ask the customer): the team email names the reviewer's own lines too.
       const asked = released && !held ? requestedLines(outcome.result) : [];
       await queueDocumentsIncompleteEmail(transaction, caseRecord, outcome.result, { status: newStatus, held: held ? unsure : null, requested: asked.length ? asked : null });
     } else if (lines.length) {
+      await queueMissingDocumentsEmail(transaction, caseRecord.id, outcome.result);
       await queueDocumentsIncompleteEmail(transaction, caseRecord, outcome.result, { status: newStatus, requested: lines });
     }
   });
@@ -332,17 +337,13 @@ async function run({ lane = 'new', first = [] } = {}) {
 // A person checked a held case and the documents really are missing: send the customer the request
 // the check prepared, and move the case to "Documents incomplete". Only from DOCUMENTS_REVIEW, and only
 // if nothing moved the case meanwhile. operator: who, comment: why (SYSTEM_4 E4-11) — both for the case history.
-// The request goes out even when the same list went before: a held reminder repeats it (owner, 2026-12-14).
+// The same list goes out again only after a customer reply (queueMissingDocumentsEmail), so a held reminder always does.
 async function releaseMissingDocumentsEmail(caseRecord, operator, comment = null) {
   return sequelize.transaction(async (transaction) => {
     const [moved] = await Case.update({ currentStatus: 'INCOMPLETE' }, { where: { id: caseRecord.id, currentStatus: 'DOCUMENTS_REVIEW' }, transaction });
     if (moved !== 1) return false;
     await logEvent(transaction, { caseId: caseRecord.id, prevStatus: 'DOCUMENTS_REVIEW', newStatus: 'INCOMPLETE', reasonCode: 'MISSING_DOCUMENTS_RELEASED', message: `Missing-documents request released by ${operator} after review${comment ? ` — comment: ${comment}` : ''}` });
-    // A held reminder repeats the list already sent, so it gets its own key. Any other release keeps the list's key, so
-    // the same list is not sent twice.
-    const hold = await CaseEvent.findOne({ where: { caseId: caseRecord.id, newStatus: 'DOCUMENTS_REVIEW' }, order: [['createdAt', 'DESC']], transaction });
-    const dedupeKey = hold?.reasonCode === 'REMINDER_HELD' ? `reminder:${hold.id}` : undefined;
-    await queueMissingDocumentsEmail(transaction, caseRecord.id, caseRecord.documentCheckResult, dedupeKey);
+    await queueMissingDocumentsEmail(transaction, caseRecord.id, caseRecord.documentCheckResult);
     return true;
   });
 }

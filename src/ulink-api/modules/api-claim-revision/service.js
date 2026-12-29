@@ -3,8 +3,10 @@ const { runApiJob } = require('../api-pipeline/runApiJob');
 const { reviseClaim } = require('./iasClient');
 const { assessmentFor } = require('../api-pipeline/assessment');
 const { requestedLines, requestedDedupeKey } = require('../case-requests/requests');
+const { emailFor } = require('../api-document-checking/service');
+const { openSystemItems } = require('../case-requests/emailDraft');
 const { submitAmounts } = require('../shared/iasAmounts');
-const { Case } = require('../../db/models');
+const { Case, ApiCaseStep } = require('../../db/models');
 
 // api-claim-revision: API case workflow job (docs/imp/day1/api-case-workflow.md section 6.7).
 //
@@ -57,10 +59,19 @@ async function processCase({ caseRecord, input }) {
   // Missing documents: the customer was already asked (api-document-checking); the team is told too,
   // with why the case went this way (17/09 meeting notes, item 4) — same email as the email flow's.
   const documentCheckResult = input['api-document-checking']?.documentCheckResult;
-  const missing = documentCheckResult?.issues || [];
+  // Not the documents a person overrode, nor an amount check failed on its own (openSystemItems).
+  const missing = suspended && documentCheckResult ? await openSystemItems(caseRecord, documentCheckResult) : [];
   // A reviewer's open lines (SYSTEM_4 E4-28): the team email names them; same key as the request's own team email,
   // so right after a request this one is not sent again.
   const requested = requestedLines(documentCheckResult);
+  // A line added at the claim preparation stop has not gone to the customer yet (the case stayed there): the request goes
+  // out now, before the team email (createdAt: sent oldest first), so it opens the ticket that email joins.
+  const unasked = input['api-document-checking']?.unasked || [];
+  const askedAt = new Date();
+  const askCustomer = (transaction) => ApiCaseStep.create({
+    caseId: caseRecord.id, job: 'case-review', status: 'DONE', input: { action: 'reviewer-lines' },
+    output: { email: emailFor({ ...documentCheckResult, issues: missing }) }, startedAt: askedAt, finishedAt: askedAt, createdAt: askedAt,
+  }, { transaction });
   return {
     output: {
       response,
@@ -81,6 +92,7 @@ async function processCase({ caseRecord, input }) {
     nextStatus,
     // STP: IAS approved it at revise, so its answer holds the amounts (non-STP: ias-claim-approval).
     ...(stpThrough ? { save: (transaction) => Case.update(submitAmounts(response), { where: { id: caseRecord.id }, transaction }) } : {}),
+    ...(suspended && unasked.length ? { save: askCustomer } : {}),
     message: suspended
       ? `Claim ${claimNo} revised with suspense (documents missing); waiting for the customer`
       : `Claim ${claimNo} revised${prepared.isStp ? ' (STP)' : ''}`,

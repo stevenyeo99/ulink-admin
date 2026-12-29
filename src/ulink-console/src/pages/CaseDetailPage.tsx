@@ -133,7 +133,7 @@ export function CaseDetailPage() {
       {isSuperAdmin() && <BenefitReviewPanel key={`benefit-${caseRecord.id}`} caseRecord={caseRecord} />}
       {isSuperAdmin() && <PreparationReviewPanel key={`preparation-${caseRecord.id}`} caseRecord={caseRecord} />}
       {isSuperAdmin() && <CaseOverridePanel caseRecord={caseRecord} override={override} summary={assessmentSummary} />}
-      <ReviewerChecklistPanel key={caseRecord.id} caseId={caseRecord.id} requests={requests} />
+      <ReviewerChecklistPanel key={caseRecord.id} caseId={caseRecord.id} requests={requests} threads={caseRecord.EmailThreads} />
       {/* Corrections are made per finding on the review page; here the ones made so far and a link there. */}
       {corrections && <CaseCorrectionPanel caseId={caseRecord.id} corrections={corrections} linkToReview />}
 

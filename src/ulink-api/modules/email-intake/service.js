@@ -4,7 +4,7 @@ const { getStorageAdapter } = require('../../storage');
 const { getChannelAdapter } = require('../../channels');
 const freshdesk = require('../../channels/freshdeskClient');
 const { matchOrCreateThread } = require('./threadMatcher');
-const { queueDocumentsIncompleteEmail } = require('../document-checking/service');
+const { queueDocumentsIncompleteEmail, missingDocumentItems } = require('../document-checking/service');
 const { datePathSegments } = require('../shared/datePathSegments');
 const { extractEmailBodyLinkedDocumentUrls, fetchLinkedDocument } = require('../claim-recognition/linkedDocuments');
 const logger = require('../../utils/logger');
@@ -240,7 +240,8 @@ async function queueNoAttachmentReminder(transaction, caseId, triggeringMessageI
   if (!NO_ATTACHMENT_REMINDER_STATUSES.includes(caseRecord.currentStatus)) return;
 
   const result = caseRecord.documentCheckResult;
-  if (!Array.isArray(result?.issues) || result.issues.length === 0) return;
+  // The reviewer's own lines count too: the customer can be asked for those alone.
+  if (!Array.isArray(result?.issues) || missingDocumentItems(result).length === 0) return;
 
   const held = ['the customer replied without new documents; the reminder waits for you'];
   await Case.update({ currentStatus: 'DOCUMENTS_REVIEW' }, { where: { id: caseId }, transaction });

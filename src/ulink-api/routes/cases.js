@@ -614,9 +614,11 @@ router.post('/:id/release-missing-documents', requireRole('super_admin'), requir
  *     summary: Change the reviewer checklist of this case and ask for it (SYSTEM_4 E4-28, E4-29)
  *     description: >
  *       Super admin. From DOCUMENTS_REVIEW / DOCUMENTS_UNSURE (→ INCOMPLETE) and API_DOCUMENTS_REVIEW /
- *       API_DOCUMENTS_UNSURE (→ API_INCOMPLETE, IAS revision with suspense). Only the change is applied (lines added,
- *       removed ones closed); at least one line stays open. The team is emailed to contact the customer about the open
- *       lines (never in the customer's email). While a line is open, a passed document check stops for a person;
+ *       API_DOCUMENTS_UNSURE (→ API_INCOMPLETE, IAS revision with suspense). While the case waits for the customer, or their reply had
+ *       no file: INCOMPLETE and API_NO_DOCUMENTS (stay), API_CLAIM_SUSPENDED (→ API_INCOMPLETE) and API_REQUEST_REVIEW
+ *       (→ API_INCOMPLETE, or API_NO_DOCUMENTS with no documents). Only the change is applied (lines added,
+ *       removed ones closed); at least one line stays open. The customer is emailed the missing documents and the open
+ *       lines, and the team gets its copy. While a line is open, a passed document check stops for a person;
  *       confirming there marks the lines done.
  *     parameters:
  *       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -633,7 +635,7 @@ router.post('/:id/release-missing-documents', requireRole('super_admin'), requir
  *               comment: { type: string, minLength: 3, description: Why this is needed }
  *     responses:
  *       200: { description: Lines stored, case moved to its waiting-for-documents status }
- *       400: { description: Nothing changed, every line removed, too many / too long, no comment, or not at a documents review status }
+ *       400: { description: Nothing changed, every line removed, too many / too long, no comment, or not at a status where a request can be made }
  *       409: { description: The case or its lines changed meanwhile, or it has no document check }
  */
 router.post('/:id/request-information', requireRole('super_admin'), requireNotHeldByOther, requestInformation);

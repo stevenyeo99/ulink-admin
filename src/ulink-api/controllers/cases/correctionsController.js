@@ -3,7 +3,7 @@ const { apiCaseView } = require('../../modules/api-pipeline/caseView');
 const { OVERRIDE_TARGETS } = require('../../modules/case-override/override');
 const { correctionOptions, validateCorrection, aiOriginal, applyCorrection, correctionText, recheckFrom, reasonLongEnough, REASON_TOO_SHORT, failedCodes, isVoucherMove, VOUCHER_REMOVE, mandatoryItem } = require('../../modules/ai-feedback/corrections');
 const { oneReview } = require('../../modules/assessment-summary/nextAction');
-const { REQUEST_FROM, MAX_LINES, validateLines, openRequests } = require('../../modules/case-requests/requests');
+const { withFindings, MAX_LINES, validateLines, openRequests } = require('../../modules/case-requests/requests');
 const { endClaim } = require('../../modules/case-claim/claim');
 const { markFor, BEING_CHECKED } = require('../../modules/review-lane/marker');
 const reviewLane = () => require('../../modules/review-lane/lane'); // at call time: the lane loads every job module
@@ -160,7 +160,7 @@ async function saveCorrections(req, res, items, { askCustomer = [], requestLines
   if (newLines.error) return bad(newLines.error);
   const open = newLines.lines.length ? await openRequests(caseRecord.id) : [];
   const added = newLines.lines.filter((text) => !open.some((r) => r.text === text));
-  if (added.length && !REQUEST_FROM[prevStatus]) return bad('Your own request lines are added while the documents wait for a person to check them.');
+  if (added.length && !withFindings(prevStatus)) return bad('Here your own request lines are added on the case page, under Ask for more information.');
   if (open.length + added.length > MAX_LINES) return bad(`At most ${MAX_LINES} open request lines.`);
   // Every open finding decided first (4.8): one left out would bring the case back to the review queue.
   if (DECIDE_ALL_STATUSES.has(prevStatus)) {

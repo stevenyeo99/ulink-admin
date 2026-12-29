@@ -5,8 +5,8 @@
 //   - The AI cannot check a free line. While a line is open, a document check that passes stops for a person
 //     (DOCUMENTS_UNSURE / API_DOCUMENTS_UNSURE, whatever switch #3 says); the person's confirm there marks them done.
 //   - The lines are one checklist line, PERSON_REQUEST, on the document check result — so the case page, team emails
-//     and the IAS remark show them (assessment-summary). Never an issue: the customer's missing-documents email lists
-//     only the AI's own items (API cases: never the lines; email cases: until ULINK answers Q23).
+//     and the IAS remark show them (assessment-summary). Never an issue, but the customer's missing-documents email
+//     lists them after the AI's own items (owner, 2026-12-29; document-checking missingDocumentItems).
 //   - Lines are added and closed one by one (E4-29): closed as done (the documents arrived), removed (no longer
 //     needed) or reset; an unchanged line keeps its author and date. After every change the copy on the check result
 //     is refreshed (refreshRequestLine), so the case page, emails and IAS remark never show a closed line.
@@ -16,16 +16,29 @@ const { Case, ApiCaseStep, CaseRequest } = require('../../db/models');
 
 // Where a person can ask and where the case goes. The documents review statuses: the flow's waiting-for-documents
 // path (API: the IAS revision with suspense). A case the AI passes surely does not stop for a person (switch #3 does).
-// The same status: the case stays — the lines are saved, and claim preparation counts them as missing documents, so
-// the revision goes with suspense and never STP (SYSTEM_6 item 4, owner 2026-10-29). Another stop: one line here.
+// API_PREPARATION_REVIEW (staysAt): nothing is sent now — the lines are saved, and claim preparation counts them as
+// missing documents, so the revision goes with suspense and never STP (SYSTEM_6 item 4, owner 2026-10-29).
+// WAITING (owner, 2026-12-29): the case already waits for the customer, or their reply had no file. The new question
+// goes out at once on the same email trail, from the case page only. Another stop: one line here.
 const REQUEST_FROM = {
   DOCUMENTS_REVIEW: 'INCOMPLETE',
   DOCUMENTS_UNSURE: 'INCOMPLETE',
   API_DOCUMENTS_REVIEW: 'API_INCOMPLETE',
   API_DOCUMENTS_UNSURE: 'API_INCOMPLETE',
   API_PREPARATION_REVIEW: 'API_PREPARATION_REVIEW',
+  INCOMPLETE: 'INCOMPLETE',
+  API_CLAIM_SUSPENDED: 'API_INCOMPLETE',
+  API_REQUEST_REVIEW: 'API_INCOMPLETE',
+  API_NO_DOCUMENTS: 'API_NO_DOCUMENTS',
 };
-const staysAt = (status) => REQUEST_FROM[status] === status;
+const WAITING = new Set(['INCOMPLETE', 'API_CLAIM_SUSPENDED', 'API_REQUEST_REVIEW', 'API_NO_DOCUMENTS']);
+const staysAt = (status) => status === 'API_PREPARATION_REVIEW';
+// Where a request takes this case (undefined: no request here). fields: the case fields (Case row / apiCaseView).
+// A held request with no documents at all goes back to waiting for them: there is nothing to revise in IAS.
+const requestTarget = ({ currentStatus, heldRequest }) => (currentStatus === 'API_REQUEST_REVIEW' && heldRequest?.releaseTo === 'API_NO_DOCUMENTS'
+  ? 'API_NO_DOCUMENTS' : REQUEST_FROM[currentStatus]);
+// The review page adds lines with its findings, and its save checks the documents again: not while the case waits.
+const withFindings = (status) => Boolean(REQUEST_FROM[status]) && !WAITING.has(status);
 
 const MAX_LINES = 10;
 const MAX_CHARS = 300;
@@ -72,6 +85,13 @@ function requestedLines(result) {
   return line ? line.requests.map((r) => r.text) : [];
 }
 
+// The key of a request to the customer: the missing items and the lines by id, so a line closed and asked again is a new
+// question, not a repeat.
+const customerDedupeKey = (result) => {
+  const line = (result.checklist || []).find((item) => item.code === CODE);
+  return [...result.issues, ...(line ? line.requests.map((r) => r.id) : [])].sort().join('|');
+};
+
 // The open lines that hold a passed check for a person.
 const requestHold = (result) => (result.passed ? requestedLines(result) : []);
 
@@ -87,10 +107,21 @@ async function closeRequests(caseId, { ids = null, as, by }, transaction) {
   return count;
 }
 
+// A request to the customer without the lines closed since it was written, or null when nothing is left to ask.
+async function withoutClosedLines(caseId, email) {
+  const rows = await CaseRequest.findAll({ where: { caseId } });
+  const open = new Set(rows.filter((r) => !r.doneAt).map((r) => r.text));
+  const closed = new Set(rows.filter((r) => r.doneAt && !open.has(r.text)).map((r) => r.text));
+  const issues = email.payload.issues.filter((issue) => !closed.has(issue));
+  return issues.length ? { ...email, payload: { ...email.payload, issues } } : null;
+}
+
 // The copy of the open lines on the case's latest document check result, brought up to date. Email case: on the case
 // row. API case: a document-check step that repeats the latest one with the new line (email null — nothing is sent;
-// input.reviewerChecklist marks it as this copy, not a check).
-async function refreshRequestLine(caseRecord, transaction) {
+// input.reviewerChecklist marks it as this copy, not a check). No heldEmail: the step that
+// held a request keeps it, and its release drops the closed lines (withoutClosedLines). unasked: lines added where the
+// case stays, not asked of the customer yet: the suspended revision asks for them (api-claim-revision).
+async function refreshRequestLine(caseRecord, transaction, added = []) {
   const open = await openRequests(caseRecord.id, transaction);
   if (caseRecord.source !== 'API') {
     const row = await Case.findByPk(caseRecord.id, { attributes: ['id', 'documentCheckResult'], transaction });
@@ -99,21 +130,24 @@ async function refreshRequestLine(caseRecord, transaction) {
   }
   const last = await ApiCaseStep.findOne({ where: { caseId: caseRecord.id, job: 'api-document-checking', status: 'DONE' }, order: [['createdAt', 'DESC']], transaction });
   if (!last?.output?.documentCheckResult) return;
+  const documentCheckResult = withRequests(last.output.documentCheckResult, open);
+  const { heldEmail: _held, unasked: before = [], ...output } = last.output;
+  const unasked = [...before, ...added].filter((text) => open.some((r) => r.text === text));
   const now = new Date();
   await ApiCaseStep.create({
     caseId: caseRecord.id, job: 'api-document-checking', status: 'DONE', input: { reviewerChecklist: true },
-    output: { ...last.output, documentCheckResult: withRequests(last.output.documentCheckResult, open), email: null },
+    output: { ...output, documentCheckResult, email: null, ...(unasked.length ? { unasked } : {}) },
     startedAt: now, finishedAt: now,
   }, { transaction });
 }
 
 // For the case page: whether a request can be made now, whether the case stays where it is, and the open lines (the
-// form starts from them).
+// form starts from them). withFindings: the review page adds the lines with its findings.
 async function requestsInfo(caseRecord) {
   const open = await openRequests(caseRecord.id);
   const status = caseRecord.currentStatus;
   // Not while the review lane checks the case again after a decision (SYSTEM_5).
-  return { allowed: Boolean(REQUEST_FROM[status]) && !caseRecord.reviewPendingAt, stays: staysAt(status), open: open.map(shownRequest) };
+  return { allowed: Boolean(REQUEST_FROM[status]) && !caseRecord.reviewPendingAt, stays: staysAt(status), withFindings: withFindings(status) && !staysAt(status), open: open.map(shownRequest) };
 }
 
-module.exports = { REQUEST_FROM, staysAt, requestsInfo, closeRequests, refreshRequestLine, CODE, MAX_LINES, MAX_CHARS, validateLines, openRequests, requestLine, withRequests, requestedLines, requestHold, requestedDedupeKey };
+module.exports = { requestTarget, withFindings, staysAt, requestsInfo, closeRequests, refreshRequestLine, withoutClosedLines, CODE, MAX_LINES, MAX_CHARS, validateLines, openRequests, requestLine, withRequests, requestedLines, customerDedupeKey, requestHold, requestedDedupeKey };

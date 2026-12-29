@@ -34,7 +34,7 @@ describe('which cases can be overridden', () => {
   });
 
   it('refuses other statuses, and a member that IAS does not have', () => {
-    expect(overrideCheck('API_CLAIM_SUSPENDED')).toEqual({ allowed: false, reason: null });
+    expect(overrideCheck('API_CLAIM_SUSPENDED')).toEqual({ allowed: true, target: 'API_DOCUMENTS_VERIFIED' }); // owner, 2026-12-29
     expect(overrideCheck('CSR_SENT')).toEqual({ allowed: false, reason: null });
     const notFound = overrideCheck('MEMBER_REVIEW_REQUIRED', { memberVerifyResult: { reasonCode: 'MEMBER_NOT_FOUND' } });
     expect(notFound).toMatchObject({ allowed: false, reason: expect.stringContaining('not found in IAS') });

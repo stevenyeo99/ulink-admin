@@ -219,19 +219,20 @@ ${SIGN_OFF}`,
 // held: why the request waits for a person (owner, 2026-12-14: every request to the customer waits) — the customer has
 // NOT been emailed; a person decides: send the request, or override the check. The draft is in the email, so the team
 // reads what the customer will get (on Freshdesk this notice is a private note on the ticket).
-// requested (SYSTEM_4 E4-28): a reviewer's own lines — never in the customer's email, so the team contacts the customer.
+// requested (SYSTEM_4 E4-28): a reviewer's own lines, in the customer's email too (owner, 2026-12-29).
 function renderDocumentsIncomplete(payload) {
-  const { caseId, claimNo, issues = [], held, requested = [] } = payload;
+  const { caseId, claimNo, issues = [], held, requested = [], draftItems = issues } = payload;
   if (requested.length) {
+    const off = documentEmailsOff();
     const asked = requested.map((line, i) => `${i + 1}. ${line}`).join('\n');
     const missing = issues.length
-      ? `\n\nThe AI also found these missing (${documentEmailsOff() ? 'the system does not email the customer: please ask for these too' : 'the customer has been emailed about these'}):\n${issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n')}`
+      ? `\n\nThe AI also found these missing (${off ? 'please ask for these too' : 'the customer has been asked for these too'}):\n${issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n')}`
       : '';
     return {
-      subject: `${INTERNAL_SUBJECT_PREFIX}Contact the customer — information requested — ${claimNo ? `Claim ${claimNo}` : `Case ${caseId}`} — ${requested.length} line${requested.length > 1 ? 's' : ''}`,
+      subject: `${INTERNAL_SUBJECT_PREFIX}${off ? 'Contact the customer — information requested' : 'Information requested from the customer'} — ${claimNo ? `Claim ${claimNo}` : `Case ${caseId}`} — ${requested.length} line${requested.length > 1 ? 's' : ''}`,
       bodyText: `Hi team,
 
-ACTION NEEDED — a reviewer asked for the information below. It is NOT in any email to the customer: please contact the customer about it. When the documents come in, the case stops for a person to check them against these lines.
+${off ? 'ACTION NEEDED — a reviewer asked for the information below. The system does not email the customer (System settings): please contact the customer about it.' : "A reviewer asked for the information below, and the customer has been asked for it. No action is needed unless they don't reply."} When the documents come in, the case stops for a person to check them against these lines.
 
 Requested:
 ${asked}${missing}${internalExtras(payload)}
@@ -240,16 +241,17 @@ ${SIGN_OFF}`,
     };
   }
   const ref = claimNo ? `Claim ${claimNo}` : `Case ${caseId}`;
-  const list = issues.map((issue, i) => `${i + 1}. ${issue}`).join('\n');
+  const items = held?.length ? draftItems : issues; // held: what the customer will be asked, the reviewer's lines too
+  const list = items.map((issue, i) => `${i + 1}. ${issue}`).join('\n');
   const intro = held?.length
     ? `ACTION NEEDED — the customer has NOT been asked yet. The case waits for you: ${held.join('; ')}.
 Open the case. If the documents are missing, ${documentEmailsOff() ? 'release the request on the case page and contact the customer yourself: the system does not email the customer (System settings)' : 'send the customer the draft below from the case page'}. If a document check found them and they are fine, override the document check.`
     : documentEmailsOff()
       ? 'ACTION NEEDED — the system does not email the customer (System settings). Please contact the customer for the missing documents below.'
       : "The customer has been asked for the missing documents below. No action is needed unless they don't reply.";
-  const draft = held?.length ? `\n\nDraft to the customer (${documentEmailsOff() ? 'to copy: the system does not send it' : 'sent when you release it'}):\n\n${renderMissingDocuments({ issues }).bodyText}` : '';
+  const draft = held?.length ? `\n\nDraft to the customer (${documentEmailsOff() ? 'to copy: the system does not send it' : 'sent when you release it'}):\n\n${renderMissingDocuments({ issues: draftItems }).bodyText}` : '';
   return {
-    subject: `${INTERNAL_SUBJECT_PREFIX}${held?.length ? 'Check before the customer is asked' : 'Documents incomplete'} — ${ref} — ${issues.length} missing`,
+    subject: `${INTERNAL_SUBJECT_PREFIX}${held?.length ? 'Check before the customer is asked' : 'Documents incomplete'} — ${ref} — ${items.length} missing`,
     bodyText: `Hi team,
 
 ${intro}

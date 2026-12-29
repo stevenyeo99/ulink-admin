@@ -2,6 +2,7 @@ const { Op, literal } = require('sequelize');
 const { sequelize, Case, CaseEvent, ApiCaseStep } = require('../../db/models');
 const { leavesLane } = require('../review-lane/marker');
 const { forCase } = require('../llm-calls/log');
+const { OVERRIDE_AREAS } = require('../case-override/override');
 
 /**
  * Runs one API case job over every case waiting at its input status. A job is a plain object:
@@ -27,10 +28,19 @@ async function loadInputs(caseId, jobs, optionalJobs = []) {
   const input = {};
   for (const job of [...jobs, ...optionalJobs]) {
     const step = await ApiCaseStep.findOne({ where: { caseId, job, status: 'DONE' }, order: [['createdAt', 'DESC']] });
+    if (step && job === 'case-override' && !(await stillCounts(caseId, step.output))) continue;
     if (step) input[job] = step.output;
     else if (jobs.includes(job)) throw new Error(`No output from ${job} for this case`);
   }
   return input;
+}
+
+// A person's override of the document check covers that check only: once the documents are checked again, the new result
+// decides. Without this, a claim whose new check failed goes to IAS as complete.
+async function stillCounts(caseId, override) {
+  if (OVERRIDE_AREAS[override?.from] !== 'documents') return true;
+  const { currentOverrides } = require('../case-requests/emailDraft'); // here: that module loads a job, which loads this one
+  return (await currentOverrides(caseId)).some((o) => o.area === 'documents');
 }
 
 async function recordRetryable(caseId, job, status, fields) {

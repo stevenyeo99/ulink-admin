@@ -1,12 +1,12 @@
 const config = require('../../config');
 const { runApiJob } = require('../api-pipeline/runApiJob');
-const { checkCase, missingDocumentItems } = require('../document-checking/service');
+const { checkCase, missingDocumentItems, issuesDedupeKey } = require('../document-checking/service');
 const { getSettings } = require('../settings/settings');
 const { heldDocumentPoints, unsurePassedPoints, amountOnly } = require('../document-checking/holdForReview');
 const { correctionHold, askCovers, requestsReleased } = require('../ai-feedback/corrections');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
 const { caseBasics } = require('../assessment-summary/journey');
-const { openRequests, withRequests, requestHold, requestedLines, requestedDedupeKey } = require('../case-requests/requests');
+const { openRequests, withRequests, requestHold, requestedLines, customerDedupeKey } = require('../case-requests/requests');
 const { checkCase: prepareClaim } = require('../ias-claim-preparation/service');
 const { reviewNeeded } = require('../ias-claim-preparation/preparationReview');
 const logger = require('../../utils/logger');
@@ -25,8 +25,10 @@ const logger = require('../../utils/logger');
 // (document-checking's queueMissingDocumentsEmail / queueCompleteAckEmail). Sent by api-email-sender.
 function emailFor(result) {
   // Complete documents send nothing: the customer was acknowledged at api-claim-recognition.
-  if (result.passed) return null;
-  return { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: { issues: missingDocumentItems(result) }, dedupeKey: [...result.issues].sort().join('|') };
+  // Open reviewer lines are asked for even when every document is there (owner, 2026-12-29).
+  const issues = missingDocumentItems(result);
+  if (!issues.length) return null;
+  return { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: { issues }, dedupeKey: customerDedupeKey(result) };
 }
 
 // An API case's case number comes from IAS at intake (Case.tpaCaseNumber), not from the documents: a Claim Notification
@@ -95,7 +97,8 @@ async function processCase({ caseRecord, input }) {
     ...correctionHold(result, extractedFields),
   ];
   if (unsure.length) {
-    const issuesKey = [...result.issues].sort().join('|');
+    const draftItems = missingDocumentItems(result);
+    const issuesKey = issuesDedupeKey(draftItems);
     const assessment = assessmentSummaryText(buildAssessmentSummary({
       ...caseBasics(caseRecord), recognizedType, currentStatus: 'API_DOCUMENTS_REVIEW', documentCheckResult: result,
       memberVerifyResult: input['api-member-verification']?.memberVerifyResult,
@@ -107,7 +110,7 @@ async function processCase({ caseRecord, input }) {
         checkedAt: new Date().toISOString(),
         heldEmail: emailFor(result),
         preparationPreview: await preparationPreview(caseRecord, input, extractedFields, recognizedType, result),
-        email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: caseRecord.id, claimNo: caseRecord.claimNo, issues: result.issues, held: unsure, assessment }, dedupeKey: `held|${issuesKey}` },
+        email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: caseRecord.id, claimNo: caseRecord.claimNo, issues: result.issues, held: unsure, draftItems, assessment }, dedupeKey: `held|${issuesKey}` },
       },
       nextStatus: 'API_DOCUMENTS_REVIEW',
       message: `Documents incomplete: ${result.issues.join('; ')} — customer email held for a person: ${unsure.join('; ')}`,
@@ -115,18 +118,12 @@ async function processCase({ caseRecord, input }) {
   }
 
   // Every Ask the customer finding was fixed by a revised value, but the reviewer's own lines are open: they still go to
-  // the customer, as *Save and request* does (requestsController): suspended revision, team email with the lines.
+  // the customer, as *Save and request* does (requestsController): the customer's email here, then the suspended revision,
+  // whose team email has the lines (api-claim-revision).
   const lines = released && result.passed ? requestedLines(result) : [];
   if (lines.length) {
-    const assessment = assessmentSummaryText(buildAssessmentSummary({
-      ...caseBasics(caseRecord), recognizedType, currentStatus: 'API_INCOMPLETE', documentCheckResult: result,
-      memberVerifyResult: input['api-member-verification']?.memberVerifyResult,
-    }));
     return {
-      output: {
-        outcome: 'INCOMPLETE', documentCheckResult: result, checkedAt: new Date().toISOString(),
-        email: { taskType: 'DOCUMENTS_INCOMPLETE', audience: 'internal', payload: { caseId: caseRecord.id, claimNo: caseRecord.claimNo, issues: [], requested: lines, assessment }, dedupeKey: requestedDedupeKey(lines, []) },
-      },
+      output: { outcome: 'INCOMPLETE', documentCheckResult: result, checkedAt: new Date().toISOString(), email: emailFor(result) },
       nextStatus: 'API_INCOMPLETE',
       message: `Documents complete — the reviewer's lines go to the customer: ${lines.join('; ')}`,
     };

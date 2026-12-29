@@ -4,6 +4,7 @@ const config = require('../../config');
 const { getStorageAdapter } = require('../../storage');
 const { runApiJob } = require('../api-pipeline/runApiJob');
 const { heldRequestTeamEmail } = require('../api-pipeline/heldRequest');
+const { withoutClosedLines } = require('../case-requests/requests');
 const { prepareUpload, saveUpload, UploadRefused, UPLOADABLE_STATUSES } = require('../case-upload/upload');
 
 // api-reply-intake: API case workflow, member replies (docs/imp/CR/SYSTEM_6/freshdesk/API_MEMBER_REPLY_PLAN.md Phase 1).
@@ -53,14 +54,15 @@ async function newReplies(caseId, handled, since) {
 async function reminderFor(caseRecord, replyId) {
   if (!REMINDER_STATUSES.includes(caseRecord.currentStatus)) return null;
   const asked = await ApiCaseStep.findAll({
-    where: { caseId: caseRecord.id, job: ['api-document-checking', 'api-material-download', JOB], status: 'DONE' },
+    where: { caseId: caseRecord.id, job: ['api-document-checking', 'api-material-download', 'case-review', JOB], status: 'DONE' },
     order: [['createdAt', 'DESC']],
   });
   // The request as it went out: a held one (owner, 2026-12-14) is the step's heldEmail.
   const request = (step) => [step.output?.email, step.output?.heldEmail].find((e) => e?.taskType === 'MISSING_DOCUMENTS');
   const last = asked.map(request).find(Boolean);
-  if (!last) return null;
-  return { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: last.payload, dedupeKey: `reply:${replyId}` };
+  const open = last && await withoutClosedLines(caseRecord.id, last);
+  if (!open) return null;
+  return { taskType: 'MISSING_DOCUMENTS', audience: 'customer', payload: open.payload, dedupeKey: `reply:${replyId}` };
 }
 
 async function processCase({ caseRecord, input }) {

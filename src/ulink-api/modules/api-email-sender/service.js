@@ -5,6 +5,7 @@ const imapSmtpChannel = require('../../channels/imapSmtpChannel');
 const { render, INTERNAL_SUBJECT_PREFIX } = require('../email-sender/templates');
 const { getSettings, DOCUMENT_EMAIL_SKIPPED } = require('../settings/settings');
 const { apiCaseView } = require('../api-pipeline/caseView');
+const { OVERRIDE_AREAS } = require('../case-override/override');
 
 // api-email-sender: sends the emails API case jobs ask for (docs/imp/day1/api-case-workflow.md 7.1).
 //
@@ -103,10 +104,21 @@ async function pendingRequests(caseIds = null) {
 
 // Same rule as the email flow (shared/emailTaskQueue.js): if the last email of this type for the
 // case had the same dedupe key, it would say the same thing again — don't send it.
+// Except a request to the customer who answered since (owner, 2026-12-29): a wrong document or a text leaves the same list
+// open, and without it they hear nothing.
 async function isRepeat(caseId, email) {
   const sent = await ApiCaseStep.findAll({ where: { caseId, job: JOB, status: 'DONE' }, order: [['createdAt', 'DESC']] });
   const last = sent.find((step) => step.input?.email?.taskType === email.taskType && !step.output?.skipped);
-  return Boolean(last) && (last.input.email.dedupeKey ?? null) === (email.dedupeKey ?? null);
+  if (!last || (last.input.email.dedupeKey ?? null) !== (email.dedupeKey ?? null)) return false;
+  return email.taskType !== 'MISSING_DOCUMENTS' || !(await answeredSince(caseId, last.createdAt));
+}
+
+// A customer reply, or documents uploaded on the case page, after this time.
+async function answeredSince(caseId, at) {
+  const since = { [Sequelize.Op.gt]: at };
+  if (await ApiCaseStep.findOne({ where: { caseId, job: 'case-upload', status: 'DONE', createdAt: since } })) return true;
+  const threads = await EmailThread.findAll({ where: { caseId }, attributes: ['id'] });
+  return Boolean(await EmailMessage.findOne({ where: { threadId: threads.map((t) => t.id), direction: 'inbound', receivedAt: since } }));
 }
 
 async function recordFailure(request, input, error) {
@@ -204,8 +216,17 @@ async function send(request, { customerUnsent = false } = {}) {
     return 'skipped';
   }
 
-  // A released request keeps the repeat check: a reminder has its own key (reply:<message>), and the same list or the
-  // same no-documents request is not sent twice.
+  // A person overrode the document check after this request was written: nothing is needed from the customer any more.
+  if (email.taskType === 'MISSING_DOCUMENTS') {
+    const overrides = await ApiCaseStep.findAll({ where: { caseId: request.caseId, job: 'case-override', status: 'DONE' } });
+    if (overrides.some((o) => OVERRIDE_AREAS[o.output?.from] === 'documents' && new Date(o.createdAt) > new Date(request.createdAt))) {
+      await ApiCaseStep.create({ caseId: request.caseId, job: JOB, status: 'DONE', input, output: { skipped: 'the document check was overridden after this request' }, startedAt, finishedAt: new Date() });
+      return 'skipped';
+    }
+  }
+
+  // A released request keeps the repeat check: the same list or the same no-documents request is not sent twice, unless
+  // the customer answered since. A reminder has its own key (reply:<message>).
   if (await isRepeat(request.caseId, email)) {
     await ApiCaseStep.create({ caseId: request.caseId, job: JOB, status: 'DONE', input, output: { skipped: 'same as the last one sent' }, startedAt, finishedAt: new Date() });
     return 'skipped';

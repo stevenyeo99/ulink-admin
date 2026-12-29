@@ -5,18 +5,31 @@ import clsx from 'clsx';
 import { getEmailDraft, markRequestDone, requestInformation } from '../../api/casesApi';
 import { formatTimestamp } from '../../lib/formatTimestamp';
 import { Button } from '../common/Button';
+import { useDocumentEmailsOn } from '../../hooks/useDocumentEmailsOn';
 import { isSuperAdmin } from '../../lib/session';
-import type { RequestsInfo } from '../../types/case';
+import type { EmailMessage, EmailThread, RequestsInfo } from '../../types/case';
 
 const MAX_LINES = 10;
 const inputClass = 'w-full rounded-lg border border-slate-900/10 px-3 py-2 text-sm outline-none focus:border-ulink-orange focus:ring-2 focus:ring-ulink-orange/20';
 const REFRESH = ['case', 'cases', 'review-queue', 'cases-overview', 'approvals', 'timeline', 'email-draft'];
 
+const timeOf = (m: EmailMessage) => new Date(m.receivedAt ?? 0).getTime();
+
+// The customer's newest reply since the last email sent to them (owner, 2026-12-29). Team notices (their subject prefix,
+// ulink-api templates.js) and drafts are not emails to the customer. Nothing sent to them: any
+// email after the case's first one, which is the claim itself.
+function replyToRequest(threads: EmailThread[]): EmailMessage | null {
+  const messages = threads.flatMap((t) => t.EmailMessages).sort((a, b) => timeOf(b) - timeOf(a));
+  const since = messages.find((m) => m.direction === 'outbound' && m.status === 'sent' && !m.subject?.startsWith('(ULINK AI) ')) ?? messages.at(-1);
+  const reply = messages.find((m) => m.direction === 'inbound');
+  return since && reply && timeOf(reply) > timeOf(since) ? reply : null;
+}
+
 /**
  * Reviewer checklist (SYSTEM_4 E4-28, E4-29): a person's own lines for this case, apart from the system checklist (the
  * AI and the rules). One row per line: open lines with *Done* (the documents arrived) and *Remove*; new rows with ×.
- * *Save and request* sends only the change; the case waits for documents and the team contacts the customer — the
- * lines are never in the customer's email. Below it, the email draft with both checklists, to copy. Everyone else
+ * *Save and request* sends only the change; the case waits for documents and the customer is
+ * asked for the lines with the missing documents, in one email (owner, 2026-12-29). Below it, the email draft with both checklists, to copy. Everyone else
  * (and a case with nothing to edit) sees the draft alone. Where the case stays (requests.stays, the API decides which
  * stops): *Save lines* — the case does not move, and its revision goes to IAS with suspense.
  */
@@ -24,9 +37,11 @@ const REFRESH = ['case', 'cases', 'review-queue', 'cases-overview', 'approvals',
 // 2026-11-16): no Add line / Comment / Save here, and no Remove (it needs that save); the lines already asked keep Done.
 // pendingLines: with addLines false, the new lines added elsewhere and not saved yet — the draft shows them at once.
 // draftClosed: the email draft starts closed (review page, owner 2026-11-16).
+// threads: the case's emails, to show the customer's reply beside the lines it can answer.
 // markedOk: the checklist items being marked OK on the review page: the draft leaves them out at once (owner, 2026-12-15).
-export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pendingLines = [], draftClosed = false, markedOk = [] }: { caseId: string; requests: RequestsInfo; addLines?: boolean; pendingLines?: string[]; draftClosed?: boolean; markedOk?: string[] }) {
+export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = true, pendingLines = [], draftClosed = false, markedOk = [] }: { caseId: string; requests: RequestsInfo; threads: EmailThread[]; addLines?: boolean; pendingLines?: string[]; draftClosed?: boolean; markedOk?: string[] }) {
   const queryClient = useQueryClient();
+  const emailsOn = useDocumentEmailsOn();
   const refresh = () => REFRESH.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
   const [newRows, setNewRows] = useState<string[]>(() => (requests.open.length ? [] : ['']));
   const [removed, setRemoved] = useState<Set<string>>(new Set());
@@ -49,11 +64,20 @@ export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pend
     onSuccess: () => { setDoneId(null); setDoneComment(''); refresh(); },
   });
 
-  if (!isSuperAdmin() || (!requests.allowed && !requests.open.length)) return <EmailDraftPanel caseId={caseId} lines={null} closed={draftClosed} markedOk={markedOk} />;
+  const reply = replyToRequest(threads);
+  const replyBox = reply && (
+    <div className="mb-3 rounded-lg border border-ulink-teal/30 bg-ulink-teal/5 p-3">
+      <p className="text-xs font-semibold text-ulink-teal-dark">Customer's latest reply · {formatTimestamp(reply.receivedAt)}</p>
+      <p className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap text-sm text-slate-800">{reply.bodyText?.trim() || '(no text)'}</p>
+      {reply.EmailAttachments.length > 0 && <p className="mt-1 text-xs text-slate-500">Files: {reply.EmailAttachments.map((a) => a.originalFilename ?? 'attachment').join(', ')}</p>}
+    </div>
+  );
+
+  if (!isSuperAdmin() || (!requests.allowed && !requests.open.length)) return <>{replyBox}<EmailDraftPanel caseId={caseId} lines={null} closed={draftClosed} markedOk={markedOk} /></>;
   // Nothing asked yet and lines are added elsewhere: the draft alone.
   // The draft's reviewer lines: null = the saved ones; else the saved ones and the new ones.
   const draftLines = addLines ? lines : pendingLines.length ? [...requests.open.map((r) => r.text), ...pendingLines] : null;
-  if (!addLines && !requests.open.length) return <EmailDraftPanel caseId={caseId} lines={draftLines} closed={draftClosed} markedOk={markedOk} />;
+  if (!addLines && !requests.open.length) return <>{replyBox}<EmailDraftPanel caseId={caseId} lines={draftLines} closed={draftClosed} markedOk={markedOk} /></>;
 
   return (
     <>
@@ -61,9 +85,11 @@ export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pend
         <h2 className="text-sm font-semibold text-slate-800">Ask for more information</h2>
         <p className="mb-3 mt-1 text-sm text-slate-600">
           Your own lines for this case — what the system checklist doesn't cover. The AI can't check them: a person marks
-          each one done. They are never in the customer's email: contact the customer about them yourself.
+          each one done. {emailsOn ? "They go to the customer in the documents email, as in the draft below." : 'Emails to the customer for documents are switched off (System settings): contact the customer about them yourself.'}
           {requests.stays && ' The case stays here: your lines keep the claim suspended in IAS until each one is marked done.'}
         </p>
+
+        {replyBox}
 
         {requests.open.length > 0 && (
           <ul className="mb-3 divide-y divide-slate-900/5 rounded-lg border border-slate-900/10">
@@ -138,7 +164,7 @@ export function ReviewerChecklistPanel({ caseId, requests, addLines = true, pend
 
 /**
  * The customer missing-documents email as it would read now: the approved template with the system checklist's open
- * items and the reviewer lines being edited. Copy only — the system never sends it.
+ * items and the reviewer lines being edited. To read or copy: it is sent by the case's own actions, not from here.
  */
 // lines: the reviewer lines being edited; null = the open ones saved.
 function EmailDraftPanel({ caseId, lines, closed = false, markedOk = [] }: { caseId: string; lines: string[] | null; closed?: boolean; markedOk?: string[] }) {
@@ -154,6 +180,7 @@ function EmailDraftPanel({ caseId, lines, closed = false, markedOk = [] }: { cas
     return getEmailDraft(caseId, settledLines, settledOk);
   } });
   const [copied, setCopied] = useState(false);
+  const emailsOn = useDocumentEmailsOn();
 
   if (isError) return <p className="mb-6 text-sm text-red-600">Could not build the email draft.</p>;
   if (!data?.text) return null;
@@ -175,7 +202,7 @@ function EmailDraftPanel({ caseId, lines, closed = false, markedOk = [] }: { cas
           <Copy size={14} className="mr-1 inline" /> {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      <p className="mb-3 text-sm text-slate-600">Not sent by the system — copy it into your own email.</p>
+      <p className="mb-3 text-sm text-slate-600">{emailsOn ? 'What the customer gets when you send the request.' : 'Not sent by the system — copy it into your own email.'}</p>
       <div className="mb-3 grid gap-3 sm:grid-cols-2">
         <DraftList title="System checklist" items={data.system} empty="Nothing open." />
         <DraftList title="Reviewer checklist" items={data.reviewer} empty="No lines." />

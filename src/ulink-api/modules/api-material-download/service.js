@@ -242,4 +242,4 @@ const job = {
   process: processCase,
 };
 
-module.exports = { run: () => runApiJob(job), job, scanIdFor, belongsToScan, listScanItems, ownScanIds, materialCount, zipBatches, readZip, withinGrace };
+module.exports = { run: () => runApiJob(job), job, NO_DOCUMENTS_EMAIL, scanIdFor, belongsToScan, listScanItems, ownScanIds, materialCount, zipBatches, readZip, withinGrace };

@@ -162,7 +162,7 @@ export function CaseOverridePanel({
                     </ul>
                   </div>
                 )}
-                {isHeld && missing.length > 0 && (
+                {!isMemberCheck && missing.length > 0 && (
                   <p className="flex gap-2 rounded-lg bg-amber-50 p-2 text-amber-800">
                     <AlertTriangle size={16} className="mt-0.5 shrink-0" />
                     The document check found missing: {missing.join('; ')}. Override only if they are not missing: the claim then goes to IAS as complete.
@@ -205,7 +205,9 @@ function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord
   const queryClient = useQueryClient();
   const requestOnly = caseRecord.currentStatus === 'API_REQUEST_REVIEW';
   const heldFor = (requestOnly ? caseRecord.heldRequest?.heldFor : caseRecord.documentsHeldFor) ?? [];
-  const missing = (requestOnly ? caseRecord.heldRequest?.issues : caseRecord.documentCheckResult?.issues) ?? [];
+  // What the customer is asked: the reviewer's own open lines too.
+  const lines = caseRecord.documentCheckResult?.checklist?.find((c) => c.code === 'PERSON_REQUEST')?.requests?.map((r) => r.text) ?? [];
+  const missing = (requestOnly ? caseRecord.heldRequest?.issues : [...(caseRecord.documentCheckResult?.issues ?? []), ...lines]) ?? [];
   const emailsOn = useDocumentEmailsOn();
   const [comment, setComment] = useState('');
   const release = useMutation({
@@ -224,8 +226,8 @@ function HeldEmailActions({ caseRecord, onSaved, canPass = false }: { caseRecord
       {missing.length > 0 && <p className="mt-1 text-sm text-slate-700">Missing: {missing.join('; ')}.</p>}
       <p className="mb-3 mt-1 text-sm text-slate-600">
         {!requestOnly ? 'Look at the documents: if they really are missing, send the request; if they are fine, override the check instead.'
-          : canPass ? "Read the customer's reply: if documents are still missing, send the request again; if the reply is enough, override the check instead."
-          : 'Read the request, then send it to the customer.'}
+          : canPass ? "Read the customer's reply: if documents are still missing, send the request again; if the reply is enough, override the check instead. To ask something new, use Ask for more information below: it replaces this request."
+          : 'Read the request, then send it to the customer. To add a question, use Ask for more information below: it replaces this request.'}
         {!emailsOn && <b className="mt-1 block font-semibold text-amber-800">Emails to the customer for documents are switched off (System settings). The case continues, but you must ask the customer yourself.</b>}
       </p>
       <label className="mb-3 block">

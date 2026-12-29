@@ -2,7 +2,7 @@
 
 This chart shows how an email case moves from a claim email in the mailbox to the IAS claim. It shows the pipeline jobs in order, the stops where a person decides, and the emails that go out. The source is `src/ulink-api/modules/pipeline/service.js` (`STEPS`) and the input and output statuses of each email job.
 
-Last checked against the code: 2026-12-23. Published copy: https://claude.ai/artifact/7P9o1eg88DDG3vn28foN43 (private, republish it from this file after each change).
+Last checked against the code: 2026-12-29. Published copy: https://claude.ai/artifact/7P9o1eg88DDG3vn28foN43 (private, republish it from this file after each change).
 
 Image: [EMAIL_CASE_FLOWCHART.svg](EMAIL_CASE_FLOWCHART.svg). A Claude Code hook renders it from the chart below after each save of this file (`.claude/hooks/render-api-flowchart.sh`). If you edit the file outside Claude Code, run `.claude/hooks/render-api-flowchart.sh --all`.
 
@@ -102,7 +102,9 @@ flowchart TD
 - Some statuses wait for the customer: `INCOMPLETE`, `DOCUMENTS_REVIEW`, `MEMBER_REVIEW_REQUIRED`, `MANUAL_REVIEW` and the early statuses. At these statuses, a customer reply with files sends the case back to `READY_FOR_DOCUMENT_READING`. The AI then reads all documents again. A reply on a case that already went further is stored, but it does not restart the case.
 - Every request to the customer that the system writes waits for a person: the missing-documents list and the reminder after a reply without files. The team notice carries the draft. On Freshdesk, the draft is a private note on the case's ticket, and the release replies to the customer on that ticket. A request that a person writes (*Ask the customer*, *Save and request*) goes out at once. A release, from the Review workspace or the case page, sends the email at once, not on the next pipeline run, and the ticket moves to JD1-Pending Doc. The Review queue lists a held request as *Request to send*.
 - *System settings → Email the customer for missing documents* (`emailCustomerForDocuments`, on by default) covers all these requests in both flows. Off: only the email is skipped. The case still goes to `INCOMPLETE`, the case history shows `MISSING_DOCUMENT_EMAIL_NOT_SENT`, and the team asks the customer. A skipped request is not sent later.
-- A customer reply without files at `INCOMPLETE` holds the missing documents list again at `DOCUMENTS_REVIEW`, once for each reply. A release always sends, also when the same list went before.
+- A person's own request lines (reviewer checklist) go to the customer in the same email as the missing documents, so on the same Freshdesk ticket (owner, 2026-12-29). An open line stops a passed check at `DOCUMENTS_UNSURE` until a person marks it done or confirms.
+- A person can also ask a new question at `INCOMPLETE`, on the case page or the review page under *Ask for more information* (owner, 2026-12-29). The case stays at `INCOMPLETE`, and the email goes out at once on the same ticket.
+- A customer reply without files at `INCOMPLETE` holds the missing documents list again at `DOCUMENTS_REVIEW`, once for each reply. The same list goes out again only when the customer replied since the last request (owner, 2026-12-29), so the release of this reminder always sends.
 - On Freshdesk (`CHANNEL_DRIVER=freshdesk`), the team notices of email cases are private notes on the case's ticket. Freshdesk does not email a private note, and the customer never sees it. A case with no ticket (started on IMAP) gets a new outbound ticket to `INTERNAL_REVIEW_EMAIL` instead.
 - An email case stops at `INCOMPLETE` while documents are missing. The system creates the IAS claim after the documents are complete. An API case is different: its IAS claim already exists, and missing documents do not stop it.
 - Only the AYAS member claim route (`ayas_member_claim`) goes on to the console upload and IAS.

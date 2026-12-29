@@ -17,7 +17,7 @@ jest.mock('../db/models', () => {
 jest.mock('../storage', () => ({ getStorageAdapter: () => ({ put: jest.fn(async (key) => ({ storageRef: key })) }) }));
 jest.mock('../modules/email-intake/threadMatcher', () => ({ matchOrCreateThread: jest.fn() }));
 jest.mock('../modules/settings/settings', () => ({ getSettings: jest.fn() }));
-jest.mock('../modules/document-checking/service', () => ({ queueDocumentsIncompleteEmail: jest.fn() }));
+jest.mock('../modules/document-checking/service', () => ({ queueDocumentsIncompleteEmail: jest.fn(), missingDocumentItems: (result) => [...result.issues, ...(result.lines || [])] }));
 
 const { rows, Case } = require('../db/models');
 const { matchOrCreateThread } = require('../modules/email-intake/threadMatcher');
@@ -83,4 +83,10 @@ it('a reply with no documents to an incomplete email case holds the reminder for
   expect(rows.events.find((e) => e.reasonCode === 'REMINDER_HELD')).toMatchObject({ prevStatus: 'INCOMPLETE', newStatus: 'DOCUMENTS_REVIEW' });
   expect(queueDocumentsIncompleteEmail).toHaveBeenCalledWith('tx', expect.objectContaining({ id: 'email-case' }), result,
     expect.objectContaining({ status: 'DOCUMENTS_REVIEW', dedupeKey: 'held|reply:msg-1' }));
+
+  // Only a reviewer's own line was asked for: a text answer still reaches a person.
+  Case.update.mockClear();
+  Case.findByPk.mockResolvedValue({ id: 'email-case', source: 'EMAIL', currentStatus: 'INCOMPLETE', documentCheckResult: { passed: true, issues: [], lines: ['Treatment date?'] } });
+  await persistSubmission(submission);
+  expect(Case.update).toHaveBeenCalledWith({ currentStatus: 'DOCUMENTS_REVIEW' }, expect.anything());
 });

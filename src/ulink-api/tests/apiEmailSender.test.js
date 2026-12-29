@@ -35,6 +35,7 @@ jest.mock('../db/models', () => {
       findOne: jest.fn(async ({ where }) => state.events.find((e) => e.caseId === where.caseId && e.newStatus === where.newStatus && e.rawRef === where.rawRef) ?? null),
     },
     EmailThread: {
+      findAll: jest.fn(async ({ where }) => state.threads.filter((t) => t.caseId === where.caseId)),
       findOne: jest.fn(async ({ where }) => state.threads.find((t) => t.caseId === where.caseId) ?? null),
       create: jest.fn(async (row) => { const t = { id: `thread-${state.threads.length + 1}`, ...row }; state.threads.push(t); return t; }),
     },
@@ -44,6 +45,8 @@ jest.mock('../db/models', () => {
         const { where } = query;
         const { Op } = Sequelize;
         const or = where[Op.or];
+        // The answered-since query: a customer reply after a time, in any of the case's threads.
+        if (where.receivedAt) return state.messages.find((m) => where.threadId.includes(m.threadId) && m.direction === 'inbound' && m.receivedAt > where.receivedAt[Op.gt]) ?? null;
         // subject: { like | notLike: '(ULINK AI) %' }, the team side's prefix.
         const team = (m) => (m.subject || '').startsWith('(ULINK AI) ');
         const subjectOk = (m, s) => !s || (s[Op.like] ? team(m) : !team(m));
@@ -61,7 +64,8 @@ jest.mock('../db/models', () => {
       findAll: jest.fn(async ({ where }) => (!where.job ? state.caseSteps.filter((s) => s.caseId === where.caseId) : Array.isArray(where.job)
         ? state.requests.filter((r) => !state.steps.some((s) => s.status === 'DONE' && s.input.sourceStepId === r.id))
         : [...state.steps].reverse().filter((s) => s.caseId === where.caseId && s.job === where.job && s.status === where.status))),
-      findOne: jest.fn(async ({ where }) => state.steps.find((s) => s.caseId === where.caseId && s.status === where.status) ?? null),
+      findOne: jest.fn(async ({ where }) => state.steps.find((s) => s.caseId === where.caseId && s.status === where.status && s.job === where.job
+        && (!where.createdAt || s.createdAt > where.createdAt[Sequelize.Op.gt])) ?? null),
       create: jest.fn(async (row) => { const step = withUpdate({ ...row }); state.steps.push(step); return step; }),
     },
   };
@@ -307,6 +311,28 @@ describe('a request held for a person', () => {
     state.requests.push({ ...request('step-3', { ...missingDocs(['No Medical Report(s)']), dedupeKey: 'reply:msg-1' }), job: 'case-review' });
     expect(await run()).toEqual({ sent: 0, skipped: 1, errors: [] });
     expect(sendReply.mock.calls.map(([, reply]) => reply.to)).toEqual(['customer@test', 'customer@test']);
+  });
+
+  it.each([
+    ['a reply', () => state.messages.push({ threadId: 'thread-1', direction: 'inbound', messageId: '<r@test>', receivedAt: new Date('2026-12-29T03:00:00Z') })],
+    ['documents uploaded on the case page', () => state.steps.push({ caseId: 'case-1', job: 'case-upload', status: 'DONE', input: {}, createdAt: new Date('2026-12-29T03:00:00Z') })],
+  ])('the same list goes out again after %s, once (owner, 2026-12-29)', async (_, answer) => {
+    const send = async (id) => { state.requests.push({ ...request(id, missingDocs(['No Medical Report(s)'])), job: 'case-review' }); return run(); };
+    const sentAt = (at) => { state.steps.filter((s) => s.job === 'api-email-sender').at(-1).createdAt = new Date(at); };
+    await send('step-1');
+    sentAt('2026-12-29T02:00:00Z');
+    answer();
+    expect(await send('step-2')).toEqual({ sent: 1, skipped: 0, errors: [] });
+    sentAt('2026-12-29T04:00:00Z');
+    expect(await send('step-3')).toEqual({ sent: 0, skipped: 1, errors: [] });
+  });
+
+  it('a request still waiting to go out is dropped once a person overrides the document check', async () => {
+    state.steps.push({ caseId: 'case-1', job: 'case-override', status: 'DONE', input: {}, output: { from: 'API_CLAIM_SUSPENDED' }, createdAt: new Date('2026-12-29T03:00:00Z') });
+    state.requests.push({ ...request('step-1', missingDocs(['No Medical Report(s)'])), createdAt: new Date('2026-12-29T02:00:00Z') });
+    expect(await run()).toEqual({ sent: 0, skipped: 1, errors: [] });
+    state.requests.push({ ...request('step-2', missingDocs(['No Medical Report(s)'])), createdAt: new Date('2026-12-29T04:00:00Z') });
+    expect(await run()).toEqual({ sent: 1, skipped: 0, errors: [] });
   });
 
   // Dev demo 2026-12-14: with one address for the customer and the team, the release replied to the team email and
