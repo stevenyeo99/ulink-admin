@@ -236,7 +236,8 @@ export interface EmailMessage {
 }
 
 export interface ReplyReading {
-  items: { item: string; from: 'system' | 'reviewer'; result: 'answered' | 'still_needed' | 'not_answered' | 'unclear'; answer: string | null; quote: string | null; confidence: number | null; reason: string }[];
+  /** code: the check behind an answered system item (older readings have none). */
+  items: { item: string; from: 'system' | 'reviewer'; code?: string; result: 'answered' | 'still_needed' | 'not_answered' | 'unclear'; answer: string | null; quote: string | null; confidence: number | null; reason: string }[];
   sendsLater: boolean;
   question: string | null;
 }

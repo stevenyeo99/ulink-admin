@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Stethoscope } from 'lucide-react';
 import { choosePreparation, createCorrections, searchDiagnosis, suggestDiagnosis } from '../../api/casesApi';
+import { useDocumentEmailsOn } from '../../hooks/useDocumentEmailsOn';
 import type { PendingCorrections } from '../../lib/correctionDraft';
 import { Button } from '../common/Button';
 import { ReasonText } from '../common/ReasonText';
@@ -92,6 +93,8 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
   const removing = fixes.map((f) => f.item.match(/^invoices\.items\.(\d+)\.remove$/)?.[1]).filter((n): n is string => n != null).map(Number);
   const newLines = oneReview ? requestLines : [];
   const documentDecisions = fixes.length + asks.length + newLines.length;
+  const emailsOn = useDocumentEmailsOn();
+  const sendsRequest = documentDecisions > 0 && emailsOn && Boolean(corrections?.sendsRequest);
   const save = useMutation({
     mutationFn: async () => {
       const choice = {
@@ -427,11 +430,11 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
             {(corrections?.notReady ?? 0) > 0 && <p className="mb-2 text-xs text-amber-700">Finish the decisions above first: each needs a reason.</p>}
             <p className="mb-2 text-xs text-slate-600">
               {documentDecisions
-                ? `One save: ${changed ? 'these claim choices and ' : ''}the document decisions. The case is checked again${changed ? ', then the claim is prepared with these choices' : ''}.`
+                ? `One save: ${changed ? 'these claim choices and ' : ''}the document decisions. The case is checked again${changed ? ', then the claim is prepared with these choices' : ''}.${sendsRequest ? ' Then the customer gets the request at once.' : ''}`
                 : 'No document decision to save with this: only the claim choices are saved, and the case stays here.'}
             </p>
             <Button disabled={oneSaveBlocked || save.isPending} onClick={() => save.mutate()}>
-              {save.isPending ? 'Saving…' : documentDecisions ? 'Save all and check again' : 'Save the claim choices'}
+              {save.isPending ? 'Saving…' : sendsRequest ? 'Save and send the request to the customer' : documentDecisions ? 'Save all and check again' : 'Save the claim choices'}
             </Button>
           </>
         ) : fixes.length > 0 ? (

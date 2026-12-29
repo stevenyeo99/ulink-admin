@@ -562,17 +562,22 @@ export function FindingsPanel({
   const firstOpen = toDecide.find((f) => !hasDecision(f));
   const allDecided = !decideAll || decidedCount >= needDecision;
   const changes = pending.length + newLines.length;
-  const sendsRequest = canAskHere && asks.length > 0 && failed.every((f) => readyAt(askKey(f)) || markedOkNow(f));
+  // As the API's askCovers and requestsReleased: the asked findings go out when they are all that is left (vitamins decided
+  // in the claim panel still count as left), new request lines alone when every failed finding is marked OK. The lines already
+  // asked are not a finding to decide. A check marked wrong here fails and is not asked: the case waits again.
+  const sendsRequest = canCorrect && /DOCUMENTS_(REVIEW|UNSURE)$/.test(status) && failed.every((f) => f.code === 'PERSON_REQUEST' || readyAt(askKey(f)) || markedOkNow(f))
+    && !pending.some((d) => !d.ask && d.option.kind === 'verdict' && d.passed === false)
+    && (asks.length > 0 ? below.length === 0 : newLines.length > 0);
   // The decisions not saved yet, for a save below (the claim panel): after allDecided, which it passes up.
   useEffect(() => {
     onPendingChange?.({
       items: corrections.map(draftItem), notReady, lines: pending.map(draftLine), asks: asks.map(askItem), allDecided,
       openLabels: [...toDecide.filter((f) => !hasDecision(f)).map((f) => f.label), ...memberFindings.filter((o) => !memberDecided(o)).map((o) => o.label)],
-      firstOpenKey: firstOpen?.key ?? null,
+      firstOpenKey: firstOpen?.key ?? null, sendsRequest,
     });
     // pending, notReady and allDecided are derived from drafts (and the case).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drafts, allDecided, onPendingChange]);
+  }, [drafts, allDecided, sendsRequest, onPendingChange]);
   const section = (title: string, items: Finding[], tone: string) =>
     items.length > 0 && (
       <section className="mb-4">
@@ -781,7 +786,7 @@ export function FindingsPanel({
                           {sendsRequest && !emailsOn
                             ? 'The case is checked again at once. The customer is not emailed (switched off on System settings): ask them yourself for the items you chose.'
                             : sendsRequest
-                            ? 'The case is checked again at once, then the customer gets the request for the items you asked for. The items you marked OK are left out.'
+                            ? 'The case is checked again at once, then the customer gets the request. The items you marked OK are left out.'
                             : 'The case is checked again at once.'}{' '}
                           Each decision is logged with your name and reason.
                         </p>

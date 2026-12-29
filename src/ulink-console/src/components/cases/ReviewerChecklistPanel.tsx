@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Plus, X } from 'lucide-react';
 import clsx from 'clsx';
@@ -54,9 +55,10 @@ const READ_LABELS: Record<ReadItem['result'], string> = { answered: 'Answered', 
 // pendingLines: with addLines false, the new lines added elsewhere and not saved yet — the draft shows them at once.
 // draftClosed: the email draft starts closed (review page, owner 2026-11-16).
 // threads: the case's emails, to show the customer's reply beside the lines it can answer.
+// replySlot: where the page shows the customer's reply (the review page: at the top); not given = here.
 // onUnsavedChange: whether lines here are changed and not saved (the held request must wait for them).
 // markedOk: the checklist items being marked OK on the review page: the draft leaves them out at once (owner, 2026-12-15).
-export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = true, pendingLines = [], draftClosed = false, markedOk = [], onUnsavedChange }: { caseId: string; requests: RequestsInfo; threads: EmailThread[]; addLines?: boolean; pendingLines?: string[]; draftClosed?: boolean; markedOk?: string[]; onUnsavedChange?: (unsaved: boolean) => void }) {
+export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = true, pendingLines = [], draftClosed = false, markedOk = [], replySlot, onUnsavedChange }: { caseId: string; requests: RequestsInfo; threads: EmailThread[]; addLines?: boolean; pendingLines?: string[]; draftClosed?: boolean; markedOk?: string[]; replySlot?: HTMLElement | null; onUnsavedChange?: (unsaved: boolean) => void }) {
   const queryClient = useQueryClient();
   const emailsOn = useDocumentEmailsOn();
   const refresh = () => REFRESH.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
@@ -97,8 +99,9 @@ export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = t
     setRemoved((s) => new Set([...s].filter((id) => id !== line.id))); // accepted, so not removed
     setDoneId(line.id);
     setDoneComment(`Member answered by email: ${suggestion.answer}`);
+    document.getElementById(`request-${line.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
-  const replyBox = reply && (
+  const replyContent = reply && (
     <div className="mb-3 rounded-lg border border-ulink-teal/30 bg-ulink-teal/5 p-3">
       <p className="text-xs font-semibold text-ulink-teal-dark">Customer's latest reply · {formatTimestamp(reply.receivedAt)}</p>
       <p className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap text-sm text-slate-800">{reply.bodyText?.trim() || '(no text)'}</p>
@@ -114,8 +117,14 @@ export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = t
                   <p className={clsx('text-xs', s.result === 'answered' ? 'text-ulink-teal-dark' : 'text-slate-500')}>
                     <span className="font-semibold">{READ_LABELS[s.result]}</span>
                     {s.result === 'answered' && <>: {s.answer} <q className="text-slate-500">{s.quote}</q></>}
-                    {s.result === 'unclear' && <>: {s.reason}</>}
-                    {s.result === 'answered' && s.from === 'system' && <span className="block text-slate-500">If this is enough, use Mark OK in the findings on the review page.</span>}
+                    {['still_needed', 'unclear'].includes(s.result) && <>: {s.reason}</>}
+                    {s.result === 'answered' && s.from === 'system' && (
+                      <span className="block text-slate-500">
+                        If this is enough, use Mark OK {replySlot && s.code
+                          ? <button type="button" onClick={() => document.getElementById(`finding-check-${s.code}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="font-medium text-ulink-orange-dark underline">on this finding</button>
+                          : 'in the findings on the review page'}.
+                      </span>
+                    )}
                   </p>
                 </div>
                 {s.result === 'answered' && s.from === 'reviewer' && isSuperAdmin() && <Button variant="ghost" onClick={() => accept(s)}>Accept</Button>}
@@ -128,6 +137,7 @@ export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = t
       {question && <p className="mt-1 text-xs text-slate-600">The customer asks: {question}</p>}
     </div>
   );
+  const replyBox = replySlot === undefined ? replyContent : replySlot && createPortal(replyContent, replySlot);
 
   if (!isSuperAdmin() || (!requests.allowed && !requests.open.length)) return <>{replyBox}<EmailDraftPanel caseId={caseId} lines={null} closed={draftClosed} markedOk={markedOk} /></>;
   // Nothing asked yet and lines are added elsewhere: the draft alone.
@@ -150,7 +160,7 @@ export function ReviewerChecklistPanel({ caseId, requests, threads, addLines = t
         {requests.open.length > 0 && (
           <ul className="mb-3 divide-y divide-slate-900/5 rounded-lg border border-slate-900/10">
             {requests.open.map((r) => (
-              <li key={r.id} className={clsx('px-3 py-2 text-sm', removed.has(r.id) && 'bg-slate-50 text-slate-400 line-through')}>
+              <li key={r.id} id={`request-${r.id}`} className={clsx('px-3 py-2 text-sm', removed.has(r.id) && 'bg-slate-50 text-slate-400 line-through')}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-slate-800">{r.text}</p>

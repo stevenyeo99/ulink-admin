@@ -126,6 +126,8 @@ export interface PendingCorrections {
   /** The findings still to decide, by label, and the first one's key (its row id is `finding-<key>`). */
   openLabels: string[];
   firstOpenKey: string | null;
+  /** This save sends the request to the customer at once (when emails to the customer are on). */
+  sendsRequest: boolean;
 }
 
 /** The change as a reviewer reads it, with the reason. */

@@ -253,7 +253,9 @@ function HeldEmailActions({ caseRecord, onSaved, unsaved, canPass = false }: { c
       <Button onClick={() => release.mutate()} disabled={unsaved || release.isPending || comment.trim().length < 3}>
         {release.isPending ? 'Saving…' : `${requestOnly ? '' : 'Documents are missing — '}${emailsOn ? 'send the request to the customer' : 'continue without an email'}`.replace(/^./, (c) => c.toUpperCase())}
       </Button>
-      {unsaved && <p className="mt-2 text-sm text-amber-800">You have changes on this page that are not saved. Save or undo them first.</p>}
+      {unsaved
+        ? <p className="mt-2 text-sm text-amber-800">You have changes on this page that are not saved. Save or undo them first.</p>
+        : comment.trim().length < 3 && <p className="mt-2 text-sm text-slate-600">Write what you checked first, then you can press the button.</p>}
       {release.isError && <p className="mt-2 text-sm text-red-600">{(release.error as Error).message}</p>}
     </div>
   );

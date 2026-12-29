@@ -44,7 +44,7 @@ export function ReviewWorkspacePage() {
   const [confirming, setConfirming] = useState(false);
   const claimTried = useRef<string | null>(null);
   // Corrections not saved yet: at the claim preparation stop they are saved with its choices, in one save.
-  const [pendingCorrections, setPendingCorrections] = useState<PendingCorrections>({ items: [], notReady: 0, lines: [], asks: [], allDecided: true, openLabels: [], firstOpenKey: null });
+  const [pendingCorrections, setPendingCorrections] = useState<PendingCorrections>({ items: [], notReady: 0, lines: [], asks: [], allDecided: true, openLabels: [], firstOpenKey: null, sendsRequest: false });
   // New request lines typed in the findings, not saved yet: the email draft shows them at once.
   const [newRequestLines, setNewRequestLines] = useState<string[]>([]);
   // Checklist items being marked OK, not saved yet: the email draft leaves them out at once (owner, 2026-12-15).
@@ -59,6 +59,8 @@ export function ReviewWorkspacePage() {
   // A new claim panel after each of its saves: the form starts again from what is now saved.
   const [unsavedLines, setUnsavedLines] = useState(false);
   const [claimRound, setClaimRound] = useState(0);
+  // The customer's reply is shown here, under the Next box; the panel at the bottom owns it (Accept fills its form).
+  const [replySlot, setReplySlot] = useState<HTMLElement | null>(null);
 
   // Polls every 5 seconds while the review lane checks the case again after a decision (SYSTEM_5), so the banner below
   // shows where it is and the buttons come back when it stops again.
@@ -249,6 +251,7 @@ export function ReviewWorkspacePage() {
             </div>
           )}
           {nextAction && <NextActionBox next={nextAction} className="mb-4" />}
+          <div ref={setReplySlot} />
           <h2 className="mb-2 text-sm font-semibold text-slate-800">
             {claimAtDocumentStop ? '1. Documents: ' : ''}AI findings <span className="font-normal text-slate-500">— unsure means at or below {Math.round(threshold * 100)}%</span>
           </h2>
@@ -294,7 +297,7 @@ export function ReviewWorkspacePage() {
             heldActions={caseRecord.currentStatus === 'API_REQUEST_REVIEW' && !caseRecord.reviewPendingAt} unsaved={unsavedLines || pendingCorrections.lines.length > 0} closed />}
           {/* Each finding is corrected in place (Edit / Mark OK / Mark wrong); here only the corrections made so far. */}
           <CaseCorrectionPanel key={`corrections-${id}`} caseId={id} corrections={corrections} />
-          <ReviewerChecklistPanel key={`requests-${id}`} caseId={id} requests={requests} threads={caseRecord.EmailThreads} addLines={!linesInFindings} pendingLines={newRequestLines} draftClosed markedOk={markedOk} onUnsavedChange={setUnsavedLines} />
+          <ReviewerChecklistPanel key={`requests-${id}`} caseId={id} requests={requests} threads={caseRecord.EmailThreads} addLines={!linesInFindings} pendingLines={newRequestLines} draftClosed markedOk={markedOk} replySlot={replySlot} onUnsavedChange={setUnsavedLines} />
         </section>
       </div>
     </div>

@@ -10,13 +10,15 @@ greetings.
 
 For every item, return one entry with the same `n`:
 - `asksForDocument`: true when the item asks for a document, a corrected document, or something written on a document.
-  False when it only asks a question or for an explanation.
+  False when it only asks a question or for an explanation, and when an explanation is enough instead of the document.
 - `result`:
   - `answered`: the text itself gives what the item asks for (a fact, a confirmation or an explanation).
   - `still_needed`: the reply is about this item, but text cannot settle it. The item asks for a document, a corrected
     document or something written on a document, and the reply only describes it, promises it, or says it was sent.
   - `not_answered`: the reply says nothing about this item.
   - `unclear`: the reply may be about this item, but you cannot tell what it means.
+  When the item accepts a clarification **or** a document, a clarification that explains the difference is enough:
+  `answered`, also without a document. A bare fact that does not explain the difference is `still_needed`.
 - `answer`: for `answered`, the customer's answer in one short English sentence, with dates and names exactly as
   written. Otherwise null.
 - `quote`: the exact words of the reply that you used, copied without any change or translation. Null when there are none.

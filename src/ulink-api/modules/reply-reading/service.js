@@ -33,9 +33,9 @@ const SCHEMA = {
 
 // The system items an explanation can settle: the checks that compare documents, whose line asks for a clarification.
 // Every other system item asks for a document, or for something written on one. Not the delegation letter's payee: it is
-// about who is paid.
-const EXPLAINABLE = new Set(['TREATMENT_DATE_INCONSISTENT', 'INVOICE_DATE_INCONSISTENT', 'PATIENT_NAME_INCONSISTENT', 'PROVIDER_NAME_INCONSISTENT',
-  'HOSPITAL_NAME_INCONSISTENT', 'DIAGNOSIS_TREATMENT_INCONSISTENT', 'INVOICE_NAME_INCONSISTENT'].map((code) => issueForFlag({ code })));
+// about who is paid. Line -> check code: the code is kept on the suggestion, so the review page can link to the finding.
+const EXPLAINABLE = new Map(['TREATMENT_DATE_INCONSISTENT', 'INVOICE_DATE_INCONSISTENT', 'PATIENT_NAME_INCONSISTENT', 'PROVIDER_NAME_INCONSISTENT',
+  'HOSPITAL_NAME_INCONSISTENT', 'DIAGNOSIS_TREATMENT_INCONSISTENT', 'INVOICE_NAME_INCONSISTENT'].map((code) => [issueForFlag({ code }), code]));
 // Who is paid, and where, is never taken from an email (payment fraud): not when the item asks for it, and not when the
 // customer writes it as the answer to something else. Whole words, so a hospital transfer is not a payment. Burmese:
 // bank, transfer money, pay money, account number.
@@ -65,7 +65,7 @@ function checked(item, entry, isOwn) {
   if (!textCanSettle(item, entry)) {
     return { ...base, result: 'still_needed', answer: null, quote: entry.quote, confidence: entry.confidence, reason: 'The customer wrote about it, but an email text cannot settle this item.' };
   }
-  return { ...base, result: 'answered', answer: entry.answer, quote: entry.quote, confidence: entry.confidence, reason: entry.reason };
+  return { ...base, ...(item.from === 'system' ? { code: EXPLAINABLE.get(item.text) } : {}), result: 'answered', answer: entry.answer, quote: entry.quote, confidence: entry.confidence, reason: entry.reason };
 }
 
 // items: [{ text, from: 'system' | 'reviewer' }], in the order of the email. Returns what is stored on the reply.

@@ -77,7 +77,7 @@ it('an answer that has the words of a short staff line in it', async () => {
 });
 
 it('an explanation can settle a check that compares documents', async () => {
-  expect(await read(issueForFlag({ code: 'HOSPITAL_NAME_INCONSISTENT' }), says(), 'system')).toMatchObject({ result: 'answered' });
+  expect(await read(issueForFlag({ code: 'HOSPITAL_NAME_INCONSISTENT' }), says(), 'system')).toMatchObject({ result: 'answered', code: 'HOSPITAL_NAME_INCONSISTENT' });
 });
 
 it('finds the quoted words also with zero-width characters between Burmese words', async () => {
