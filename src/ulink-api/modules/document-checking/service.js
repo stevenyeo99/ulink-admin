@@ -1,16 +1,16 @@
 const { laneWhere, laneOrder } = require('../review-lane/marker');
 const { sequelize, Case, CaseEvent, AiFeedback, EmailThread, EmailMessage } = require('../../db/models');
 const config = require('../../config');
-const { evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, documentListCheck, benefitTypeCheck, documentDatesCheck, formatCheck, fieldsReadCheck } = require('./checklist');
+const { evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, documentListCheck, benefitTypeCheck, documentDatesCheck, replyDifferencesCheck, formatCheck, fieldsReadCheck } = require('./checklist');
 const { applyVerdicts, correctionHold, askCovers, requestsReleased } = require('../ai-feedback/corrections');
 const { withConfirmedValues, withConfirmedChecks } = require('../ai-feedback/confirmations');
-const { entityMatch, personMatch } = require('./identityJudgment');
+const { entityMatch, personMatch, rememberedMatch } = require('./identityJudgment');
 const { switchedOff, withSwitchedOff } = require('../ai-checklist/switches');
 const { queueDedupedTask } = require('../shared/emailTaskQueue');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
 const { overridesFromEvents } = require('../case-override/override');
 const { getSettings, DOCUMENT_EMAIL_SKIPPED } = require('../settings/settings');
-const { heldDocumentPoints, unsurePassedPoints } = require('./holdForReview');
+const { replyDiffers, heldDocumentPoints, unsurePassedPoints } = require('./holdForReview');
 const { forCase } = require('../llm-calls/log');
 const { openRequests, withRequests, requestHold, requestedLines, customerDedupeKey, requestedDedupeKey } = require('../case-requests/requests');
 
@@ -47,17 +47,19 @@ async function logEvent(transaction, { caseId, prevStatus = null, newStatus, rea
  * patientName and hospitalName are left running — narrower evidence against them so far.
  */
 // off: the switched-off checks (AI checklist, SYSTEM_5 phase B) — their AI comparison is not asked.
-async function runJudgments(fields, off = new Map()) {
+// match: entityMatch, or the one that remembers the last check's answers (rememberedMatch).
+async function runJudgments(fields, off = new Map(), match = entityMatch) {
+  const person = (a, b) => personMatch(a, b, match);
   const claimDiagnosisText = [fields.medical?.detail_of_illness_injury, fields.medical?.full_description_of_treatment]
     .filter(Boolean)
     .join(' — ') || null;
 
   const [bankAccountHolder, delegationPayee, patientName, hospitalName, invoiceName] = await Promise.all([
-    off.has('DELEGATION_LETTER_REQUIRED') ? null : personMatch(fields.claimant?.claimant_name, fields.bank?.bank_account_name),
-    off.has('DELEGATION_PAYEE_INCONSISTENT') ? null : personMatch(fields.delegation_letter?.authorized_payee_name, fields.bank?.bank_account_name),
-    off.has('PATIENT_NAME_INCONSISTENT') ? null : personMatch(fields.claimant?.claimant_name, fields.medical_record?.patient_name),
-    off.has('HOSPITAL_NAME_INCONSISTENT') ? null : judgeHospitalNames(fields),
-    off.has('INVOICE_NAME_INCONSISTENT') ? null : judgeInvoiceNames(fields),
+    off.has('DELEGATION_LETTER_REQUIRED') ? null : person(fields.claimant?.claimant_name, fields.bank?.bank_account_name),
+    off.has('DELEGATION_PAYEE_INCONSISTENT') ? null : person(fields.delegation_letter?.authorized_payee_name, fields.bank?.bank_account_name),
+    off.has('PATIENT_NAME_INCONSISTENT') ? null : person(fields.claimant?.claimant_name, fields.medical_record?.patient_name),
+    off.has('HOSPITAL_NAME_INCONSISTENT') ? null : judgeHospitalNames(fields, match),
+    off.has('INVOICE_NAME_INCONSISTENT') ? null : judgeInvoiceNames(fields, person),
   ]);
   const providerName = null;
   const diagnosisTreatment = null;
@@ -169,7 +171,9 @@ async function checkCase(caseRecord) {
   const documentList = documentListCheck(fields);
   // Checks a super admin switched off (AI checklist page): skipped, shown as Turned off (SYSTEM_5 phase B).
   const off = await switchedOff();
-  const judgments = await runJudgments(fields, off);
+  // The AI is asked again only when a name it compares changed (Freshdesk feedback 2026-12-28, Phase 4).
+  const { match, comparisons } = rememberedMatch(caseRecord.documentCheckResult?.comparisons);
+  const judgments = await runJudgments(fields, off, match);
   const stage2 = evaluateJudgmentDependentChecks(fields, judgments);
   // A check's verdict a person corrected (SYSTEM_4 E4-12) replaces the AI's; corrected values are already in fields.
   const result = withSwitchedOff(withConfirmedChecks(applyVerdicts({
@@ -181,11 +185,11 @@ async function checkCase(caseRecord) {
     // them (E4-08), the documents found (kind and date per page), the benefit type they show and whether the medical ones
     // are dated — information for STP and
     // the reviewer, never an issue.
-    checklist: [...stage1.checklist, ...stage2.checklist, ...[vitaminCheck(fields), documentList, benefitTypeCheck(fields, documentList), documentDatesCheck(fields, documentList), formatCheck(fields), fieldsReadCheck(fields, stage1.checklist)].filter(Boolean)],
+    checklist: [...stage1.checklist, ...stage2.checklist, ...[vitaminCheck(fields), documentList, benefitTypeCheck(fields, documentList), documentDatesCheck(fields, documentList), replyDifferencesCheck(fields), formatCheck(fields), fieldsReadCheck(fields, stage1.checklist)].filter(Boolean)],
   }, fields.corrections), confirmations), off);
 
   const outcome = result.passed ? 'DOCUMENT_CHECKED' : 'INCOMPLETE';
-  return { caseId: caseRecord.id, outcome, result };
+  return { caseId: caseRecord.id, outcome, result: { ...result, comparisons } };
 }
 
 /**
@@ -277,7 +281,7 @@ async function persistOutcome(caseRecord, rawOutcome) {
   // Passed, but the AI was unsure about an item: a person confirms before claim preparation — only with the switch on
   // (settings.holdUnsureDocumentPass, SYSTEM_4 E4-09).
   const unsurePassed = outcome.result.passed ? unsurePassedPoints(outcome.result) : [];
-  const confirm = requested.length > 0 || (unsurePassed.length > 0 && (await getSettings()).holdUnsureDocumentPass);
+  const confirm = requested.length > 0 || (unsurePassed.length > 0 && (replyDiffers(outcome.result) || (await getSettings()).holdUnsureDocumentPass));
   return sequelize.transaction(async (transaction) => {
     const prevStatus = caseRecord.currentStatus;
     const newStatus = held ? 'DOCUMENTS_REVIEW' : lines.length ? 'INCOMPLETE' : confirm ? 'DOCUMENTS_UNSURE' : OUTCOME_TO_STATUS[outcome.outcome];

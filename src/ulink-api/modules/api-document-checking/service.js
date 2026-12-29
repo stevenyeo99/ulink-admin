@@ -2,7 +2,7 @@ const config = require('../../config');
 const { runApiJob } = require('../api-pipeline/runApiJob');
 const { checkCase, missingDocumentItems, issuesDedupeKey } = require('../document-checking/service');
 const { getSettings } = require('../settings/settings');
-const { heldDocumentPoints, unsurePassedPoints, amountOnly } = require('../document-checking/holdForReview');
+const { replyDiffers, heldDocumentPoints, unsurePassedPoints, amountOnly } = require('../document-checking/holdForReview');
 const { correctionHold, askCovers, requestsReleased } = require('../ai-feedback/corrections');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
 const { caseBasics } = require('../assessment-summary/journey');
@@ -61,6 +61,8 @@ async function preparationPreview(caseRecord, input, extractedFields, recognized
   }
 }
 
+const JOB = 'api-document-checking';
+
 const OUTCOME_TO_STATUS = {
   DOCUMENT_CHECKED: 'API_DOCUMENTS_VERIFIED',
   INCOMPLETE: 'API_INCOMPLETE',
@@ -68,7 +70,10 @@ const OUTCOME_TO_STATUS = {
 
 async function processCase({ caseRecord, input }) {
   const { extractedFields, recognizedType } = input['api-claim-recognition'];
-  const checked = await checkCase({ id: caseRecord.id, extractedFields: withIasCaseNumber(extractedFields, caseRecord.tpaCaseNumber), recognizedType });
+  const checked = await checkCase({
+    id: caseRecord.id, extractedFields: withIasCaseNumber(extractedFields, caseRecord.tpaCaseNumber), recognizedType,
+    documentCheckResult: input[JOB]?.documentCheckResult, // its last result: an AI comparison of the same two names is not asked again
+  });
   const { outcome } = checked;
   // A reviewer's own lines (SYSTEM_4 E4-28) go on the result; open ones hold a pass for a person whatever the switch.
   const result = withRequests(checked.result, await openRequests(caseRecord.id));
@@ -132,7 +137,7 @@ async function processCase({ caseRecord, input }) {
   // Passed, but the AI was unsure about an item (settings.holdUnsureDocumentPass, SYSTEM_4 E4-09): a person confirms
   // (API_DOCUMENTS_UNSURE) before the IAS revision; confirmed, it continues as documents complete.
   const unsurePassed = result.passed ? unsurePassedPoints(result) : [];
-  if (requested.length || (unsurePassed.length && (await getSettings()).holdUnsureDocumentPass)) {
+  if (requested.length || (unsurePassed.length && (replyDiffers(result) || (await getSettings()).holdUnsureDocumentPass))) {
     return {
       output: {
         outcome, documentCheckResult: result, checkedAt: new Date().toISOString(), email: null,
@@ -160,11 +165,11 @@ async function processCase({ caseRecord, input }) {
 }
 
 const job = {
-  name: 'api-document-checking',
+  name: JOB,
   inputStatus: 'API_READY_FOR_DOCUMENT_CHECKING',
   inputs: ['api-claim-recognition'],
   // preparation-review: a person's claim preparation choices, for the preview at the document stop.
-  optionalInputs: ['api-member-verification', 'preparation-review'],
+  optionalInputs: ['api-member-verification', 'preparation-review', JOB],
   batchLimit: config.documentChecking.batchLimit,
   process: processCase,
 };

@@ -75,7 +75,8 @@ function checkMissingVoucher(fields) {
 const eyeTestSlips = (fields) => (fields.document_list || []).filter((d) => d.kind === 'eye_test_slip');
 const trustedEyeTestSlips = (fields) => eyeTestSlips(fields).filter((d) => !isUnsure(d.confidence));
 // No date written at all. A date the AI read in another form ("08/10/2026") is a date on the slip: not asked for.
-const undatedEyeTestSlips = (fields) => eyeTestSlips(fields).filter((d) => d.date == null || d.date === '');
+// replacedBy: the customer's reply had a dated one (claim-recognition/replyMerge.js).
+const undatedEyeTestSlips = (fields) => eyeTestSlips(fields).filter((d) => (d.date == null || d.date === '') && !d.replacedBy);
 
 // A doctor's page the AI found in the page list stands in for the medical record too (owner, 2026-10-20: AYA-CL-26043772 /
 // AYA-CL-26043766, dental — the AI's medical_record said "no record" while its own page list had the consultation pages).
@@ -1128,6 +1129,37 @@ function documentDatesCheck(fields, list = documentListCheck(fields)) {
   };
 }
 
+// A customer's reply read differently from the case (claim-recognition/replyMerge.js, Freshdesk feedback 2026-12-28,
+// Phase 4): a value the case kept, or a voucher not seen before. A person always decides (holdForReview.js), so the line
+// is unsure (confidence 0), never an issue: the customer is not asked from it. A value counts while the case still has
+// the kept one; a voucher while it is on the claim. covers: what a Mark OK is for, one key per
+// difference. No difference: no line.
+function replyDifferencesCheck(fields) {
+  const shown = (value) => (typeof value === 'number' ? value.toLocaleString('en-US') : `"${value}"`);
+  const values = (fields.replyDifferences || []).filter((d) => d.text || valueAt(fields, d.item) === d.kept);
+  const vouchers = (fields.invoices?.items || []).map((item, i) => ({ item, i })).filter(({ item }) => item.fromReply);
+  if (!values.length && !vouchers.length) return null;
+  const amount = (item) => [typeof item.subtotal === 'number' ? item.subtotal.toLocaleString('en-US') : 'no amount', item.date ?? 'no date'].join(', ');
+  return {
+    code: 'REPLY_DIFFERENCES',
+    label: "The customer's new documents agree with the claim",
+    passed: true,
+    confidence: 0,
+    covers: [...values.map((d) => d.text || `${d.item}=${d.read}`), ...vouchers.map(({ item }) => `voucher ${item.fromReply}`)],
+    // Every value listed can be revised (corrections.js correctionOptions).
+    differences: values.filter((d) => !d.text).map(({ item, label }) => ({ item, label })),
+    editItems: [...values.filter((d) => !d.text).map((d) => d.item), ...vouchers.map(({ i }) => `invoices.items.${i}.subtotal`)],
+    pages: [
+      ...values.filter((d) => d.page).map((d) => ({ what: d.label, page: d.page })),
+      ...vouchers.filter(({ item }) => item.evidence?.page).map(({ item, i }) => ({ what: `Voucher ${i + 1}`, page: item.evidence.page })),
+    ],
+    note: [
+      ...values.map((d) => d.text || `${d.label}: the claim has ${shown(d.kept)}, the new documents show ${shown(d.read)}. The claim keeps ${shown(d.kept)}.`),
+      ...vouchers.map(({ item, i }) => `Voucher ${i + 1} (${amount(item)}) ${item.replacesUnreadable ? 'takes the place of a voucher that could not be read' : 'is new and was added to the claim'}.`),
+    ].join(' '),
+  };
+}
+
 // Format checks on the values the AI read (SYSTEM_4 E4-08): rules, no AI. A value that fails is most likely misread, so
 // the line is "unsure", not an issue — confidence 0, which makes it an "AI unsure" review point (assessment-summary),
 // holds a passed check for a person with switch #3 (holdForReview.js), and counts for "open review points block STP".
@@ -1492,4 +1524,4 @@ function forCasePage(documentCheckResult, extractedFields) {
   };
 }
 
-module.exports = { ISSUES, FIELD_LABELS, JUDGMENT_CHECKLIST_LABELS, issueForFlag, isUnsure, evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, vitaminRejection, documentListCheck, benefitTypeCheck, documentDatesCheck, withEditItems, forCasePage, formatCheck, fieldsReadCheck, isRealDate, valueAt };
+module.exports = { ISSUES, FIELD_LABELS, MEDICAL_KINDS, JUDGMENT_CHECKLIST_LABELS, issueForFlag, isUnsure, evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, vitaminRejection, documentListCheck, benefitTypeCheck, documentDatesCheck, replyDifferencesCheck, withEditItems, forCasePage, formatCheck, fieldsReadCheck, isRealDate, valueAt };

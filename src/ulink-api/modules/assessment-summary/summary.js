@@ -330,6 +330,11 @@ function documentLines(documentCheckResult) {
       lines.push(line({ decision: 'Documents found', result: 'Info', status: 'ok', why: item.note, verified: VERIFIED.AI }));
       continue;
     }
+    if (item.code === 'REPLY_DIFFERENCES') {
+      const open = item.passed === true && item.confidence === 0;
+      lines.push(line({ decision: item.label, result: open ? 'Different' : 'Decided by a person', status: 'ok', why: item.note, verified: open ? VERIFIED.AI : VERIFIED.PERSON, review: open ? REVIEW.DATA_MISMATCH : null }));
+      continue;
+    }
     if (item.code === 'DOCUMENT_DATES') {
       // Medical documents dated (document-checking/checklist.js documentDatesCheck): one without a date is a review point,
       // never an issue — a person confirms it is really undated, then asks the customer (reviewer checklist).

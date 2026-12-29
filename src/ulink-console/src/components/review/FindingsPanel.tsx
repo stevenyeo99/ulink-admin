@@ -119,6 +119,15 @@ function buildFindings(checklist: ChecklistItem[], options: CorrectionOption[]):
     // Mark OK (UAT 17/11): e.g. page 3 is the medical book cover, so it has no date.
     ? [{ key: 'document-dates', code: 'DOCUMENT_DATES', label: dates.label, passed: (dates.confidence ?? null) === 0 ? false : true, confidence: null, why: dates.note ?? null, pages: dates.pages, page: null, correct: canCorrect('verdict:DOCUMENT_DATES'), confirms: [] }]
     : [];
+  // The customer's new documents differ from the claim (after a reply): keep the claim (Mark OK), revise the value, or
+  // remove the new voucher.
+  const reply = checklist.find((c) => c.code === 'REPLY_DIFFERENCES');
+  const replyRow: Finding[] = reply
+    ? [{
+      key: 'reply-differences', code: 'REPLY_DIFFERENCES', label: reply.label, passed: (reply.confidence ?? null) !== 0, confidence: null, why: reply.note ?? null, pages: reply.pages, page: null,
+      correct: canCorrect('verdict:REPLY_DIFFERENCES'), confirms: [], edits: (reply.editItems ?? []).map((item) => `value:${item}`).filter((item) => canCorrect(item)),
+    }]
+    : [];
   const documents: Finding[] = (checklist.find((c) => c.code === 'DOCUMENT_LIST')?.documents ?? []).map((d, i) => ({
     key: `document-${i}`, label: `Document: ${d.label}`, value: d.date, passed: true, confidence: null,
     why: [d.date ? null : d.dateRead ? `Date unclear: "${d.dateRead}"` : 'No date on this page', d.confidence != null ? `AI ${Math.round(d.confidence * 100)}%` : null, d.reason]
@@ -126,7 +135,7 @@ function buildFindings(checklist: ChecklistItem[], options: CorrectionOption[]):
     page: d.page, correct: null, confirms: [],
   }));
   const checks: Finding[] = checklist
-    .filter((c) => !['FIELDS_READ', 'MISSING_MANDATORY_FIELD', 'DOCUMENT_LIST', 'BENEFIT_TYPE', 'DOCUMENT_DATES'].includes(c.code ?? ''))
+    .filter((c) => !['FIELDS_READ', 'MISSING_MANDATORY_FIELD', 'DOCUMENT_LIST', 'BENEFIT_TYPE', 'DOCUMENT_DATES', 'REPLY_DIFFERENCES'].includes(c.code ?? ''))
     .map((c) => {
       const edits = (c.editItems ?? []).map((item) => `value:${item}`).filter((item) => canCorrect(item));
       return {
@@ -148,7 +157,7 @@ function buildFindings(checklist: ChecklistItem[], options: CorrectionOption[]):
       oks: mandatory.filter((c) => c.passed === false && !c.editItems?.length).map((c) => `verdict:MISSING_MANDATORY_FIELD:${c.label}`).filter((item) => canCorrect(item)),
     });
   }
-  return [...values, ...checks, ...datesRow, ...info, ...documents];
+  return [...values, ...replyRow, ...checks, ...datesRow, ...info, ...documents];
 }
 
 /**
@@ -376,8 +385,8 @@ export function FindingsPanel({
     const canMarkWrong = canCorrect && !asking && option?.kind === 'verdict' && option.current === true && !!option.canFail && !hasDraft(option);
     // The verdict when the check offers one, else the finding's own code (the mandatory fields line).
     // Not the reviewer's own open lines (PERSON_REQUEST): those are already a request (the lines box below).
-    // Not the undated documents: the API's line passes (it holds as unsure), so the customer is not asked from it.
-    const askOption: CorrectionOption | null = canAskHere && f.passed === false && f.code && f.code !== 'PERSON_REQUEST' && f.code !== 'DOCUMENT_DATES'
+    // Not the undated documents or the reply differences: the API's line passes (it holds as unsure), so the customer is not asked from it.
+    const askOption: CorrectionOption | null = canAskHere && f.passed === false && f.code && !['PERSON_REQUEST', 'DOCUMENT_DATES', 'REPLY_DIFFERENCES'].includes(f.code)
       ? (option?.kind === 'verdict' ? option : { kind: 'verdict', item: f.code, label: f.label, type: 'verdict', current: false })
       : null;
     const othersOpen = Object.keys(drafts).some((k) => k !== askKey(f) && (k === f.key || k.startsWith(`${f.key}|`)));

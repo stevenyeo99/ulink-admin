@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const Ajv = require('ajv');
@@ -11,12 +12,15 @@ const { extractLinkedDocumentUrls, fetchLinkedDocument } = require('./linkedDocu
 const { queueDedupedTask } = require('../shared/emailTaskQueue');
 const { gatherAttachments } = require('../shared/gatherAttachments');
 const { datePathSegments } = require('../shared/datePathSegments');
-const { forCase } = require('../llm-calls/log');
+const { forCase, promptOf } = require('../llm-calls/log');
 const { pastCorrectionNotes } = require('../ai-feedback/memory');
 const { readDoctorFollowUp } = require('./doctorFollowUp');
 const { burmeseOcrText } = require('./burmeseOcr');
-const { turnedReading } = require('./sidewaysPage');
+const { turnedReading, ORIENTATION_PROMPT } = require('./sidewaysPage');
+const { mergeReading, keepDecided } = require('./replyMerge');
 const { hasBurmese } = require('../ias-claim-preparation/medicalTranslation');
+const { failedCodes } = require('../ai-feedback/corrections');
+const logger = require('../../utils/logger');
 
 const BLOCK_NAME = 'claim-recognition';
 const ajv = new Ajv({ allErrors: true });
@@ -24,6 +28,8 @@ const ajv = new Ajv({ allErrors: true });
 const TRANSCRIBE_INSTRUCTION = fs.readFileSync(path.join(__dirname, 'prompts', 'transcribe-page.md'), 'utf8');
 const ROUTE_DECISION_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'route-decision.md'), 'utf8');
 const EXTRACT_FIELDS_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'extract-fields.md'), 'utf8');
+// Given before the page transcripts when only a reply's new pages are read (readReplyPages).
+const REPLY_PAGES_NOTE = fs.readFileSync(path.join(__dirname, 'prompts', 'reply-pages.md'), 'utf8');
 const MEDICAL_RECORD_FALLBACK_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'medical-record-fallback.md'), 'utf8');
 
 // The AYA Sompo eclaim template's own fixed label text for this section — verified present
@@ -35,6 +41,8 @@ const MEDICAL_RECORD_HEADING_PATTERN = /medical\s+records?(?:\s+photos)?/i;
 
 // A linked-document chunk looks like "[linked from <filename> - <url> - page N]\n...".
 const LINKED_CHUNK_PATTERN = /^\[linked from (.+?) - https?:\/\//;
+// The chunk of a linked document that could not be fetched.
+const LINKED_DOCUMENT_MISSING = '[linked document, referenced from';
 // A top-level attachment page chunk looks like "[<filename> - page N]\n...". Checked only
 // after LINKED_CHUNK_PATTERN fails to match, since a linked chunk's own label also contains
 // " - page N]" further along and would otherwise be misread as an "own page" chunk.
@@ -83,6 +91,35 @@ async function transcribePages(buffer, filename, label) {
   }
 }
 
+// The reading of a stored document, kept beside it as JSON (Freshdesk feedback 2026-12-28, Phase 4): after a customer's
+// reply only the new documents go to the AI. Kept per document content, page prompts and vision model, so a changed
+// prompt or model reads the pages again.
+// ponytail: the raster DPI and the OCR tools are not in the version; add them if one changes.
+const pagesVersion = (buffer) => [
+  crypto.createHash('sha256').update(buffer).digest('hex'),
+  ...[TRANSCRIBE_INSTRUCTION, ORIENTATION_PROMPT].map((prompt) => promptOf(prompt).promptVersion),
+  config.llm.visionModel,
+].join('|');
+
+/**
+ * transcribePages for a stored document. reuse: take the pages saved by an earlier reading of the case. Off for a first
+ * reading and after a reset, so a person can still have a misread page read again.
+ */
+async function readStoredPages(storage, { storageRef, filename, label }, { reuse = false } = {}) {
+  const buffer = await storage.get(storageRef);
+  const version = pagesVersion(buffer);
+  const savedRef = `${storageRef}.pages.json`;
+  if (reuse) {
+    // No saved reading (an older case), or a broken file: the pages are read.
+    const saved = await storage.get(savedRef).then((bytes) => JSON.parse(bytes.toString('utf8'))).catch(() => null);
+    if (saved?.version === version && Array.isArray(saved.pages)) return saved.pages;
+  }
+  const pages = await transcribePages(buffer, filename, label);
+  await storage.put(savedRef, Buffer.from(JSON.stringify({ version, pages })))
+    .catch((error) => logger.warn('Page reading not saved; the next reading reads the pages again', { storageRef, error: error.message }));
+  return pages;
+}
+
 /**
  * A generated claim PDF sometimes references a supporting photo by URL instead of
  * embedding it (verified against real sample data — incomplete/jd1/1 and incomplete/jd2,
@@ -101,7 +138,7 @@ function pushPage(chunks, extraReadings, label, page) {
   if (page.ocr) extraReadings.push(`${name} Burmese OCR text (typed Burmese lines, each with the line before it):\n${page.ocr}`);
 }
 
-async function transcribeLinkedDocuments(attachment, pdfBuffer, storage, extraReadings = []) {
+async function transcribeLinkedDocuments(attachment, pdfBuffer, storage, extraReadings = [], options = {}) {
   const ext = path.extname(attachment.originalFilename || '').toLowerCase();
   if (ext !== '.pdf') return []; // only generated claim PDFs carry this kind of link
 
@@ -120,7 +157,7 @@ async function transcribeLinkedDocuments(attachment, pdfBuffer, storage, extraRe
         });
       } catch (error) {
         pageTexts.push(
-          `[linked document, referenced from ${attachment.originalFilename || 'attachment'}: ${url}]\n` +
+          `${LINKED_DOCUMENT_MISSING} ${attachment.originalFilename || 'attachment'}: ${url}]\n` +
             `COULD NOT BE RETRIEVED (${error.message}) — treat this the same as any other document that could ` +
             'not be read: its content is unknown, not confirmed absent.'
         );
@@ -141,20 +178,19 @@ async function transcribeLinkedDocuments(attachment, pdfBuffer, storage, extraRe
       });
     }
 
-    const buffer = await storage.get(linkedAttachment.storageRef);
-    const pages = await transcribePages(buffer, linkedAttachment.originalFilename, linkedAttachment.id);
+    const pages = await readStoredPages(storage, { storageRef: linkedAttachment.storageRef, filename: linkedAttachment.originalFilename, label: linkedAttachment.id }, options);
     for (const page of pages) pushPage(pageTexts, extraReadings, `linked from ${attachment.originalFilename || 'attachment'} - ${url}`, page);
   }
 
   return pageTexts;
 }
 
-async function transcribeAttachment(attachment, storage, extraReadings = []) {
+async function transcribeAttachment(attachment, storage, extraReadings = [], options = {}) {
   const buffer = await storage.get(attachment.storageRef);
-  const pages = await transcribePages(buffer, attachment.originalFilename, attachment.id);
+  const pages = await readStoredPages(storage, { storageRef: attachment.storageRef, filename: attachment.originalFilename, label: attachment.id }, options);
   const pageTexts = [];
   for (const page of pages) pushPage(pageTexts, extraReadings, attachment.originalFilename || 'attachment', page);
-  pageTexts.push(...(await transcribeLinkedDocuments(attachment, buffer, storage, extraReadings)));
+  pageTexts.push(...(await transcribeLinkedDocuments(attachment, buffer, storage, extraReadings, options)));
   return pageTexts;
 }
 
@@ -719,12 +755,13 @@ async function decideRoute(transcriptChunks, emailContext, routes) {
  * check that depended on it).
  */
 // extraReadings: per page (pushPage), given after the page transcripts as their own section (extract-fields.md).
-async function extractFields(transcriptChunks, matchedRoute, extraReadings = []) {
+// about: a note on what the pages are, given before them (REPLY_PAGES_NOTE).
+async function extractFields(transcriptChunks, matchedRoute, extraReadings = [], about = null) {
   const responseSchema = matchedRoute.extractionSchema;
   // Reviewer notes from past claims of the same hospital — lessons only, no values (SYSTEM_4 F3, ai-feedback/memory.js).
   const { block: notes, learnedFrom } = await pastCorrectionNotes(transcriptChunks);
   const extraSection = extraReadings.length ? ['', 'Extra readings of some pages:', extraReadings.join('\n\n')] : [];
-  const userText = ['Page transcripts:', transcriptChunks.join('\n\n'), ...extraSection, ...(notes ? ['', notes] : [])].join('\n');
+  const userText = [...(about ? [about] : []), 'Page transcripts:', transcriptChunks.join('\n\n'), ...extraSection, ...(notes ? ['', notes] : [])].join('\n');
 
   const parsed = dropOutOfRangeEvidence(
     await synthesizeJson({
@@ -750,6 +787,51 @@ async function extractFields(transcriptChunks, matchedRoute, extraReadings = [])
   // A lab voucher off the medical record date: the doctor's note and follow-up period are read too (doctorFollowUp.js).
   const extractedFields = await readDoctorFollowUp(fillAccountNumberFromText(withRecordDate, transcriptChunks), transcriptChunks);
   return { extractedFields: learnedFrom.length ? { ...extractedFields, learnedFrom } : extractedFields, schemaValidationError: null };
+}
+
+/**
+ * A reply's new pages, read on their own and added to the case's fields (replyMerge.js) — the one way both flows do it.
+ *   previous: the case's fields; documentCheckResult: the last check (its failed lines are what the customer was asked);
+ *   newChunks / newExtra: the new pages only; allChunks: every page (the doctor's follow-up can need an old one).
+ * → { extractedFields, nextCheck: 'member' | 'documents', message }, or null: read the whole claim again, as a first time.
+ */
+async function readReplyPages({ previous, documentCheckResult, route, newChunks, newExtra = [], allChunks }) {
+  let reading;
+  try {
+    reading = await extractFields(newChunks, route, newExtra, REPLY_PAGES_NOTE);
+  } catch (error) {
+    if (!(error instanceof DocumentsTooLongError)) throw error;
+    return null;
+  }
+  if (reading.schemaValidationError) return null;
+  const merged = mergeReading(previous, reading.extractedFields, {
+    pages: newChunks.map((chunk) => /^\[(.+? - page \d+)\]/.exec(chunk)?.[1] ?? chunk.slice(0, 80)),
+    openCodes: failedCodes(documentCheckResult),
+  });
+  if (!merged) return null;
+  // The new pages can hold the doctor's note for an old lab voucher, or the other way round. A person's period stays.
+  const periodSet = (merged.fields.corrections || []).some((c) => c.item === 'medical_record.follow_up');
+  const extractedFields = periodSet ? merged.fields : await readDoctorFollowUp(merged.fields, allChunks);
+
+  // Everything on the claim form, and the vouchers (balance, claims on the same date), is used by the member check.
+  const member = merged.changed.some((item) => /^(claimant|policy|claim|medical|bank|invoices)\./.test(item));
+  const differences = [...merged.differences.map((d) => d.label), ...(merged.vouchersAdded ? [`${merged.vouchersAdded} new voucher(s)`] : [])];
+  return {
+    extractedFields,
+    nextCheck: member ? 'member' : 'documents',
+    message: `${newChunks.length} new page(s) read and added to the ${allChunks.length - newChunks.length} already read`
+      + `${differences.length ? `; a person checks: ${differences.join(', ')}` : ''}${member ? '' : '; member details not changed, so the documents are checked next'}`,
+  };
+}
+
+// The last check of the case was the document check: the member check before it passed, or a person let it pass. Only then
+// is a reply added to the case: at a member stop the new documents are there to correct those values, so all is read again.
+async function memberCheckPassed(caseId) {
+  const last = await CaseEvent.findOne({
+    where: { caseId, blockName: ['member-verification', 'api-member-verification', 'document-checking', 'api-document-checking'] },
+    order: [['createdAt', 'DESC']],
+  });
+  return ['document-checking', 'api-document-checking'].includes(last?.blockName);
 }
 
 /**
@@ -829,10 +911,39 @@ async function recognizeCase(caseRecord, routes) {
     return { caseId: caseRecord.id, skipped: true, reason: 'no_attachments' };
   }
 
+  const previous = caseRecord.extractedFields;
+  const route = previous && routes.find((r) => r.routeKey === caseRecord.recognizedType);
+  // The attachments the case's fields were read from (missing on a case read before 2026-12-29: read in full once).
+  const read = new Set(previous?.documentsRead || []);
   const transcriptChunks = [];
   const extraReadings = [];
+  const newChunks = [];
+  const newExtra = [];
   for (const attachment of attachments) {
-    transcriptChunks.push(...(await transcribeAttachment(attachment, storage, extraReadings)));
+    const extra = [];
+    const chunks = await transcribeAttachment(attachment, storage, extra, { reuse: Boolean(previous) });
+    transcriptChunks.push(...chunks);
+    extraReadings.push(...extra);
+    if (!read.has(attachment.id)) {
+      newChunks.push(...chunks);
+      newExtra.push(...extra);
+    }
+  }
+  // A linked document that could not be fetched is tried again next time: then nothing counts as read.
+  const complete = !transcriptChunks.some((chunk) => chunk.startsWith(LINKED_DOCUMENT_MISSING));
+  const documentsRead = complete ? { documentsRead: attachments.map((a) => a.id) } : {};
+  const allStillThere = read.size > 0 && [...read].every((id) => attachments.some((a) => a.id === id));
+  const settled = Boolean(route) && await memberCheckPassed(caseRecord.id);
+  if (settled && complete && allStillThere && newChunks.length) {
+    const reply = await readReplyPages({
+      previous, documentCheckResult: caseRecord.documentCheckResult, route, newChunks, newExtra, allChunks: transcriptChunks,
+    });
+    if (reply) {
+      return {
+        caseId: caseRecord.id, outcome: reply.nextCheck === 'member' ? 'RECOGNIZED' : 'READY_FOR_DOCUMENT_CHECKING',
+        recognizedType: route.routeKey, reasonCode: null, message: reply.message, extractedFields: { ...reply.extractedFields, ...documentsRead },
+      };
+    }
   }
 
   // Inbound only — email-sender's own outbound replies (canned "Incorrect bank details...
@@ -849,7 +960,8 @@ async function recognizeCase(caseRecord, routes) {
   const emailContext = emailMessages.map((m) => `Subject: ${m.subject || ''}\nBody: ${m.bodyText || ''}`).join('\n---\n');
 
   const result = await recognizeFromTranscripts(transcriptChunks, emailContext, routes, extraReadings);
-  return { caseId: caseRecord.id, ...result };
+  const extractedFields = result.extractedFields && { ...(settled ? keepDecided(previous, result.extractedFields) : result.extractedFields), ...documentsRead };
+  return { caseId: caseRecord.id, ...result, extractedFields };
 }
 
 /**
@@ -952,6 +1064,10 @@ module.exports = {
   decideRoute,
   extractFields,
   transcribePages,
+  readStoredPages,
+  readReplyPages,
+  memberCheckPassed,
+  keepDecided,
   pushPage,
   dedupeInvoiceItems,
   normalizeClaimantDob,

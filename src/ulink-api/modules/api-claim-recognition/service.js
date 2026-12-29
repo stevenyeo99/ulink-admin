@@ -2,7 +2,7 @@ const { CaseDocument, ClaimRoute, EmailAttachment } = require('../../db/models')
 const config = require('../../config');
 const { getStorageAdapter } = require('../../storage');
 const { runApiJob } = require('../api-pipeline/runApiJob');
-const { transcribePages, extractFields, pushPage } = require('../claim-recognition/service');
+const { readStoredPages, readReplyPages, memberCheckPassed, keepDecided, extractFields, pushPage } = require('../claim-recognition/service');
 const { DocumentsTooLongError } = require('../claim-recognition/llmClient');
 
 // api-claim-recognition: API case workflow job 3 (docs/imp/day1/api-case-workflow.md section 6.4).
@@ -10,6 +10,7 @@ const { DocumentsTooLongError } = require('../claim-recognition/llmClient');
 //   input:  { 'api-material-download': { scanId, fileCount, documents: [{ barcodeId, documentIds }] },
 //             'api-reply-intake': { attachmentIds } }        (only once the customer has replied)
 //           + every case-page upload (case documents with origin UPLOAD, modules/case-upload)
+//           + its own last output and api-document-checking's, once there is one (a reply is added to them)
 //   output: { recognizedType, extractedFields, pageCount, transcripts, email }   (or reasonCode/message on review)
 //
 // Reads the case's console images with exactly the email flow's OCR: the same page-transcription
@@ -50,19 +51,48 @@ async function processCase({ caseRecord, input }) {
   }
 
   const storage = getStorageAdapter();
-  const transcripts = [];
-  const extraReadings = []; // a sideways photo read upright, Burmese OCR: per page, for the extraction only (claim-recognition pushPage)
+  // The case's last reading (with the staff corrections): a reply or an upload is added to it (Freshdesk feedback
+  // 2026-12-28, Phase 4), and its documents are not read by the AI again.
+  const previous = input[JOB]?.extractedFields ? input[JOB] : null;
   // Same "[<file> - page N]" chunk labels as email attachments — the medical-record fallback
   // groups pages by that label. The barcode is part of the name because every console
   // submission numbers its pages from page-000.jpg; reply files get a reply-N prefix.
-  const read = async (name, storageRef, filename, label) => {
-    const pages = await transcribePages(await storage.get(storageRef), filename, label);
-    for (const page of pages) pushPage(transcripts, extraReadings, name, page);
+  const files = [
+    ...documents.map((doc) => ({ name: `${doc.barcodeId || 'upload'}/${doc.originalFilename}`, storageRef: doc.storageRef, filename: doc.originalFilename, label: doc.id })),
+    ...attachments.map((att, i) => ({ name: `reply-${i + 1}/${att.originalFilename || 'attachment'}`, storageRef: att.storageRef, filename: att.originalFilename, label: att.id })),
+  ];
+  const readAll = async (list) => {
+    const chunks = [];
+    const extra = [];
+    for (const file of list) {
+      const pages = await readStoredPages(storage, file, { reuse: Boolean(previous) });
+      for (const page of pages) pushPage(chunks, extra, file.name, page);
+    }
+    return { chunks, extra };
   };
-  for (const doc of documents) await read(`${doc.barcodeId || 'upload'}/${doc.originalFilename}`, doc.storageRef, doc.originalFilename, doc.id);
-  for (const [i, att] of attachments.entries()) {
-    await read(`reply-${i + 1}/${att.originalFilename || 'attachment'}`, att.storageRef, att.originalFilename, att.id);
+
+  const pageOf = (file) => (chunk) => chunk.startsWith(`[${file.name} - page `);
+  const oldChunks = previous?.transcripts || [];
+  const newFiles = files.filter((file) => !oldChunks.some(pageOf(file)));
+  // Every page read before belongs to a document the case still has.
+  const settled = Boolean(previous) && await memberCheckPassed(caseRecord.id);
+  if (settled && oldChunks.length && newFiles.length && oldChunks.every((chunk) => files.some((file) => pageOf(file)(chunk)))) {
+    const { chunks: newChunks, extra: newExtra } = await readAll(newFiles);
+    const all = [...oldChunks, ...newChunks];
+    const reply = await readReplyPages({
+      previous: previous.extractedFields, documentCheckResult: input['api-document-checking']?.documentCheckResult,
+      route, newChunks, newExtra, allChunks: all,
+    });
+    if (reply) {
+      return {
+        output: { recognizedType: API_ROUTE_KEY, extractedFields: reply.extractedFields, pageCount: all.length, transcripts: all },
+        nextStatus: reply.nextCheck === 'member' ? 'API_RECOGNIZED' : 'API_READY_FOR_DOCUMENT_CHECKING',
+        message: reply.message,
+      };
+    }
   }
+
+  const { chunks: transcripts, extra: extraReadings } = await readAll(files);
 
   // Too long for the model's context (SYSTEM_4 E4-27): a person reads it — never a call with pages cut off.
   let extraction;
@@ -87,7 +117,7 @@ async function processCase({ caseRecord, input }) {
   return {
     output: {
       recognizedType: API_ROUTE_KEY,
-      extractedFields,
+      extractedFields: settled ? keepDecided(previous.extractedFields, extractedFields) : extractedFields,
       pageCount: transcripts.length,
       transcripts,
       // No claim-received acknowledgement for API cases (owner, 2026-10-21): the customer submitted through the
@@ -104,7 +134,8 @@ const job = {
   // case back here.
   inputStatus: ['API_MATERIALS_DOWNLOADED', 'API_REPLY_RECEIVED', 'API_UPLOAD_RECEIVED'],
   inputs: ['api-material-download'],
-  optionalInputs: ['api-reply-intake'],
+  // Its own last reading and the last document check (what the customer was asked): a reply is added to them.
+  optionalInputs: ['api-reply-intake', JOB, 'api-document-checking'],
   // Same cost profile as the email OCR job (vision call per page + extraction), same batch size.
   batchLimit: config.claimRecognition.batchLimit,
   process: processCase,

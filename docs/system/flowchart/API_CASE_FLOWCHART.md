@@ -14,7 +14,7 @@ This part is for business users. The chart below has the detail.
 
 1. A member's claim is already in IAS. Every run, the system takes the new claims from the IAS claim list.
 2. The system downloads the claim's documents from the IAS console. If there are none after 2 hours, the system writes a request to the member. A person reads it and releases it, and then the member gets it.
-3. The AI reads every page.
+3. The AI reads every page. After a reply with documents, it reads only the new pages and adds them to the claim.
 4. The system checks the member in IAS: the member, the policy, the coverage, the bank details and the balance. If something does not match, a person checks the case.
 5. The system checks that every required document is there. If documents are missing, the system holds the request with the list as a draft. A person reads it on the case page and releases it. Then the member gets the email, and the claim goes on to IAS as suspended. If a person must check the documents first, the same stop also shows the claim preparation findings (diagnosis code, voucher benefits, vitamins), so the person decides both on one page and saves once. When the member replies with the documents, the system takes them as an upload and checks the case again.
 6. The system sends any new documents to the IAS console.
@@ -43,11 +43,12 @@ flowchart TD
   ND -.-> E1[/Customer: missing documents/]:::mail
   ND -->|case-page upload| UP
   B --> C[3 · Claim recognition<br/>AI reads every page]:::job
-  UP[Case-page upload<br/>API_UPLOAD_RECEIVED]:::job -->|read again at once| C
+  UP[Case-page upload<br/>API_UPLOAD_RECEIVED]:::job -->|only the new pages are read| C
   MRP[Member reply intake<br/>reply files taken as an upload<br/>only while the mailbox is on]:::job -->|new files| UP
   MRP -->|no new files: reminder held| RQ
   MRP -.->|files refused| E10[/Team: member reply not uploaded/]:::mail
   ND -.->|member replies| MRP
+  C -->|new pages added,<br/>member details not changed| E
   C -->|too long / unreadable| MR{{API_MANUAL_REVIEW}}:::stop
   C --> D[4 · Member verification<br/>member, policy, bank vs IAS<br/>account number length per bank<br/>AI head per voucher + IAS balance<br/>same incurred date in IAS<br/>IAS exclusions judged by meaning<br/>policy contract exclusion]:::job
   D -->|mismatch / account number length /<br/>balance not enough / same incurred date /<br/>possible exclusion| MV{{API_MEMBER_REVIEW_REQUIRED<br/>rechecked every run}}:::stop
@@ -56,7 +57,7 @@ flowchart TD
   D -->|AI unsure of a voucher's head| BR{{API_BENEFIT_REVIEW}}:::stop
   BR -->|person chooses the head| D
   D -->|verified| E[5 · Document checking<br/>checklist + AI confidence]:::job
-  E -->|complete, AI unsure| DU{{API_DOCUMENTS_UNSURE<br/>+ claim preparation preview}}:::stop
+  E -->|complete, AI unsure, or the reply<br/>differs from the claim| DU{{API_DOCUMENTS_UNSURE<br/>+ claim preparation preview}}:::stop
   DU -->|person confirms| F
   E -->|documents missing, amount mismatch<br/>with another finding, or a person corrected items| DR{{API_DOCUMENTS_REVIEW<br/>request held as a draft<br/>+ claim preparation preview}}:::stop
   DR -.-> E4[/Team: draft request for review<br/>Freshdesk: draft note if the case has a ticket/]:::mail
@@ -120,9 +121,10 @@ flowchart TD
 
 ## Rules that are easy to miss
 
-- A case-page upload is possible at `API_NO_DOCUMENTS`, `API_CLAIM_SUSPENDED`, `API_DOCUMENTS_REVIEW`, `API_DOCUMENTS_UNSURE` and `API_REQUEST_REVIEW`. The case goes to `API_UPLOAD_RECEIVED`, and the AI reads it again at once. Console upload then sends the files to the IAS console before the revision.
+- A case-page upload is possible at `API_NO_DOCUMENTS`, `API_CLAIM_SUSPENDED`, `API_DOCUMENTS_REVIEW`, `API_DOCUMENTS_UNSURE` and `API_REQUEST_REVIEW`. The case goes to `API_UPLOAD_RECEIVED`, and the AI reads the new pages at once. Console upload then sends the files to the IAS console before the revision.
 - A person can add their own request lines (reviewer checklist) at `API_DOCUMENTS_REVIEW` and `API_DOCUMENTS_UNSURE`, where the case then waits for documents, and at `API_PREPARATION_REVIEW`, where the case stays. An open line counts as a missing document: the revision goes with `isSuspense=Y`, never STP, and the team email lists the line. The lines go to the customer in the same email as the missing documents, so on the same Freshdesk ticket (owner, 2026-12-29). A line added at `API_PREPARATION_REVIEW` goes out with the suspended revision. A list that was already sent is not sent again, unless the customer replied or a person uploaded documents since. A question that was closed and asked again always goes out.
 - A person can also ask a new question while the case waits for the customer, on the case page or the review page under *Ask for more information* (owner, 2026-12-29). At `API_CLAIM_SUSPENDED`, the question goes out on the same Freshdesk ticket and the claim is revised again with `isSuspense=Y`. At `API_REQUEST_REVIEW` after a reply with no new file, it does the same, and the new request replaces the held reminder. At `API_NO_DOCUMENTS`, or at `API_REQUEST_REVIEW` with no documents, the email has the no-documents line and the question, the case waits at `API_NO_DOCUMENTS`, and IAS is not called. After the claim went to JD3, no question is possible.
+- After a customer's reply with documents, or a case-page upload, the AI reads only the new pages (owner, 2026-12-29). This applies when the last check of the case was the document check. After a stop at the member check, the AI reads the whole claim again, because the new documents are there to correct those values. The new values are added to the case: an empty value is filled, and a value behind an open finding is replaced. Staff corrections and *Mark OK* stay, but a *Mark OK* ends when the reply changes a value of that check. The name, NRC, date of birth, policy and bank values are never replaced without a person. If the new pages show another value, or a new voucher, or one dated eye test record for two undated ones, the case waits for a person at `API_DOCUMENTS_UNSURE` (or at `API_DOCUMENTS_REVIEW` when documents are missing too), whatever the System settings switch. The finding *The customer's new documents agree with the claim* shows both values: *Mark OK* keeps the claim, or the person revises the value or removes the voucher. If no claim form value and no voucher changed, the case goes straight to the document check, and the balance is asked again at claim preparation. The whole claim is also read again when the AI cannot place a new page. The bank, claimant and policy values and the values that staff corrected still stay then, but *Mark OK* and voucher corrections end. Page readings are saved beside each document, so old pages are not sent to the AI again.
 - After each new reply, the AI compares its text with the items of the last sent request that are still open (owner, 2026-12-29). The case page and the review page show the result per item under *Customer's latest reply*: answered, still needed, not answered or unclear. It is a suggestion: *Accept* on a staff question fills the *Done* form, and the person saves it. The AI closes no item, moves no case and sends no email. An email text never settles a missing document or a payment detail.
 - At `API_CLAIM_SUSPENDED`, a person can use *Override and continue* when nothing more is needed from the customer (owner, 2026-12-29). Open request lines are then marked done, and the claim is revised again as complete. An override of the document check counts only until the documents are checked again. A request that still waits to go out is then not sent.
 - Claim preparation picks the benefits first, then the diagnosis. A person's choice wins. Otherwise a decided benefit sets the code by a ULINK rule (`ias-claim-preparation/diagnosisRules.js`): DT Z01.2, VS Z46.0, OP/VACC Z24, IP/MAT Z34, with no AI and no stop. MAT/NDEL lets the AI pick only O80 or O82, and an unsure pick stops at `API_PREPARATION_REVIEW`. Any other claim gets the AI's pick from the ICD-10 search. If the claim form text gives no code (R69), or only "unwell" (R53), the AI tries the doctor's note text (`medical_record.diagnosis_or_treatment`). A code from the note follows the same rule as any pick: an unsure one stops at `API_PREPARATION_REVIEW`, and a sure one can go STP when every other condition is met. The AI summary and the STP line say that the code came from the doctor's note, and show what the note says. IAS then gets the note's main diagnosis or symptom (for example "fever") as the diagnosis description, not the claim form text. The same rule applies to email cases.

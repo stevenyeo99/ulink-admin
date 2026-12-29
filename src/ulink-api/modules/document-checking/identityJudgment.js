@@ -3,6 +3,7 @@ const path = require('path');
 const config = require('../../config');
 const { synthesizeJson } = require('../claim-recognition/llmClient');
 const { comparePersonNames } = require('../shared/personName');
+const { promptOf } = require('../llm-calls/log');
 
 const ENTITY_MATCH_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'entity-match.md'), 'utf8');
 const MEANING_MATCH_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'meaning-match.md'), 'utf8');
@@ -79,4 +80,21 @@ async function meaningMatch(claimText, recordText) {
   return judge(MEANING_MATCH_PROMPT, [`Claim form states: ${claimText}`, `Medical record states: ${recordText}`].join('\n'));
 }
 
-module.exports = { entityMatch, personMatch, meaningMatch };
+/**
+ * entityMatch with the last check's answers: the same two names under the same prompt and model are not asked again.
+ * saved: the comparisons kept on the last result. → { match, comparisons }: match(a, b), and the answers used this time
+ * (to keep on the new result). An answer too unsure to use is not kept.
+ */
+function rememberedMatch(saved = [], ask = entityMatch) {
+  const version = `${promptOf(ENTITY_MATCH_PROMPT).promptVersion}|${config.llm.assistantModel}`;
+  const comparisons = [];
+  const match = async (a, b) => {
+    const known = saved.find((c) => c.a === a && c.b === b && c.version === version);
+    const judgment = known ? known.judgment : await ask(a, b);
+    if (judgment && !comparisons.some((c) => c.a === a && c.b === b)) comparisons.push({ a, b, version, judgment });
+    return judgment;
+  };
+  return { match, comparisons };
+}
+
+module.exports = { rememberedMatch, entityMatch, personMatch, meaningMatch };

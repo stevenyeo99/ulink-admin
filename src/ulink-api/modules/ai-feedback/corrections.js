@@ -26,7 +26,7 @@ const EXCEPTION_STEPS = ['ias_outdated', 'exception'];
 // PERSON_REQUEST: a reviewer's own lines (SYSTEM_4 E4-28) — closed by Confirm and continue, never by a correction.
 // DOCUMENT_LIST / BENEFIT_TYPE / DOCUMENT_DATES: information only (documents found, the benefit type they show, whether
 // the medical ones are dated), nothing to pass or fail.
-const NOT_VERDICT_ITEMS = new Set(['MISSING_MANDATORY_FIELD', 'VALUE_FORMAT', 'FIELDS_READ', 'VITAMIN_OR_SUPPLEMENT', 'PERSON_REQUEST', 'DOCUMENT_LIST', 'BENEFIT_TYPE', 'DOCUMENT_DATES']);
+const NOT_VERDICT_ITEMS = new Set(['MISSING_MANDATORY_FIELD', 'VALUE_FORMAT', 'FIELDS_READ', 'VITAMIN_OR_SUPPLEMENT', 'PERSON_REQUEST', 'DOCUMENT_LIST', 'BENEFIT_TYPE', 'DOCUMENT_DATES', 'REPLY_DIFFERENCES']);
 
 const AMOUNT_FIELDS = new Set(['claim.total_claim_amount']);
 // What the member check compares with IAS (member-verification), and the diagnosis and treatment its two exclusion
@@ -34,7 +34,7 @@ const AMOUNT_FIELDS = new Set(['claim.total_claim_amount']);
 // member check; anything else from the document check, so a person's member override stays in force.
 const MEMBER_CHECK_FIELDS = new Set([
   'claimant.claimant_name', 'claimant.claimant_nrc_passport', 'claimant.claimant_dob', 'policy.policy_no',
-  'claim.appointment_date', 'claim.accident_date', 'bank.bank_name', 'bank.bank_account_name', 'bank.bank_account_number',
+  'claim.appointment_date', 'claim.accident_date', 'claim.type_of_patient', 'bank.bank_name', 'bank.bank_account_name', 'bank.bank_account_number',
   'medical.detail_of_illness_injury', 'medical.full_description_of_treatment',
 ]);
 // The voucher types the AI reads — keep in line with extract-fields.md (voucher_type) and its schema enum.
@@ -66,8 +66,12 @@ function setAt(fields, path, value) {
 
 // A missing mandatory field's own verdict item: one line per field, all with the same code.
 const mandatoryItem = (line) => `MISSING_MANDATORY_FIELD:${line.label}`;
-// What a Mark OK on undated documents covers: the undated pages themselves, not the wording of the note.
-const undatedKey = (line) => (line.undated || []).flatMap((g) => g.pages || [g.label]).sort().join(' | ');
+// What a Mark OK covers, not the wording of the note: the undated pages, or
+// the differences in the customer's new documents (line.covers, checklist.js replyDifferencesCheck).
+const coversKey = (line) => line.covers ?? (line.undated || []).flatMap((g) => g.pages || [g.label]).sort().join(' | ');
+// A Mark OK still counts: the same undated pages, or no difference that the person did not see (they can revise one and
+// mark the rest OK in one save).
+const stillCovers = (covers, line) => covers == null || (Array.isArray(covers) ? coversKey(line).every((key) => covers.includes(key)) : covers === coversKey(line));
 // The verdict item of a checklist line.
 const lineItem = (line) => (line.code === 'MISSING_MANDATORY_FIELD' ? mandatoryItem(line) : line.code);
 
@@ -104,7 +108,8 @@ function correctionOptions(fields = {}, documentCheckResult = null, memberVerify
   // undated page holds the case again); and a missing mandatory field with nothing to edit (e.g. no email on the form).
   // Only while it is open (confidence 0): once marked OK it is sure (confidence 1) and not offered again.
   const dates = lines.find((line) => line.code === 'DOCUMENT_DATES' && line.undated?.length && line.confidence === 0);
-  const datesOk = dates ? [{ kind: 'verdict', item: 'DOCUMENT_DATES', label: dates.label, type: 'verdict', current: false, canFail: false, covers: undatedKey(dates) }] : [];
+  const reply = lines.find((line) => line.code === 'REPLY_DIFFERENCES' && line.passed === true && line.confidence === 0);
+  const datesOk = [dates, reply].filter(Boolean).map((line) => ({ kind: 'verdict', item: line.code, label: line.label, type: 'verdict', current: false, canFail: false, covers: coversKey(line) }));
   const mandatoryOk = lines.filter((line) => line.code === 'MISSING_MANDATORY_FIELD' && line.passed === false && !line.editItems?.length)
     .map((line) => ({ kind: 'verdict', item: mandatoryItem(line), label: `Mandatory field ${line.label}`, type: 'verdict', current: false, canFail: false }));
   // A member finding marked OK is no longer an issue (checks.js sets it aside): only the open ones are offered.
@@ -118,7 +123,11 @@ function correctionOptions(fields = {}, documentCheckResult = null, memberVerify
   const restore = (fields.invoices?.removed || []).map((r, k) => (
     { kind: 'value', item: `invoices.removed.${k}.restore`, label: `Put back voucher ${r.voucher + 1}`, type: 'restore', current: false, voucher: r.voucher + 1,
       note: `${voucherText(r.item)}: removed by ${r.by} — ${r.reason}` }));
-  return [...values, ...choices, ...vouchers, ...remove, ...restore, ...verdicts, ...datesOk, ...mandatoryOk, ...member];
+  // A difference in the customer's new documents on a value that has no option of its own (e.g. the medical record's clinic).
+  const known = new Set([...values, ...vouchers].map((o) => o.item));
+  const replyValues = (reply?.differences || []).filter((d) => !known.has(d.item))
+    .map((d) => ({ kind: 'value', item: d.item, label: d.label, type: 'text', current: valueAt(fields, d.item) ?? null }));
+  return [...values, ...replyValues, ...choices, ...vouchers, ...remove, ...restore, ...verdicts, ...datesOk, ...mandatoryOk, ...member];
 }
 
 /**
@@ -184,7 +193,7 @@ function aiOriginal(fields, option, documentCheckResult) {
   if (option.kind === 'verdict') {
     const line = (documentCheckResult?.checklist || []).find((l) => lineItem(l) === option.item);
     // Undated documents: the AI's line "passes" but holds the case (confidence 0), so what the AI said is: not OK.
-    return { aiValue: option.item === 'DOCUMENT_DATES' ? false : line?.passed ?? null, aiConfidence: line?.confidence ?? null, page: null };
+    return { aiValue: ['DOCUMENT_DATES', 'REPLY_DIFFERENCES'].includes(option.item) ? false : line?.passed ?? null, aiConfidence: line?.confidence ?? null, page: null };
   }
   const voucher = option.item.match(VOUCHER_ITEM);
   const evidence = voucher
@@ -263,7 +272,7 @@ function applyVerdicts(result, corrections = []) {
   const checklist = result.checklist.map((line) => {
     const verdict = verdicts.find((v) => v.item === lineItem(line));
     // covers: the finding the person saw (the undated pages); a changed one is a new finding, held again.
-    if (!verdict || (verdict.covers != null && verdict.covers !== undatedKey(line))) return line;
+    if (!verdict || !stillCovers(verdict.covers, line)) return line;
     if (verdict.corrected && line.code === 'MISSING_MANDATORY_FIELD') {
       // One field of many with the same code: only its own request goes.
       // section / field on the line (checklist.js); a line stored before them: from its label "section: field".

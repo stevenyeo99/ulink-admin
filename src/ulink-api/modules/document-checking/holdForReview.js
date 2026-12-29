@@ -45,6 +45,7 @@ function unsurePassedPoints(documentCheckResult) {
     .filter((item) => item.passed === true && isLowConfidence(item.confidence))
     .map((item) => {
       if (item.code === 'VALUE_FORMAT') return `Values read: ${item.note}`;
+      if (item.code === 'REPLY_DIFFERENCES') return item.note;
       if (item.code === 'DOCUMENT_DATES') return `Medical documents without a date: ${item.note}`;
       if (item.code === 'FIELDS_READ') {
         const unsure = item.fields.filter((f) => !f.reportedBy && isLowConfidence(f.confidence)).map((f) => `${f.label} (AI confidence ${shown(f.confidence)})`);
@@ -54,4 +55,8 @@ function unsurePassedPoints(documentCheckResult) {
     });
 }
 
-module.exports = { heldDocumentPoints, unsurePassedPoints, amountOnly };
+// The customer's new documents differ from the claim: a person decides before the case goes on, whatever the switch.
+const replyDiffers = (documentCheckResult) => (documentCheckResult?.checklist || [])
+  .some((item) => item.code === 'REPLY_DIFFERENCES' && item.passed === true && item.confidence === 0);
+
+module.exports = { replyDiffers, heldDocumentPoints, unsurePassedPoints, amountOnly };

@@ -81,4 +81,4 @@ async function turnedReading(page, imageBuffer, instruction) {
   }
 }
 
-module.exports = { turnedReading, pickTurn, confidentWords };
+module.exports = { turnedReading, pickTurn, confidentWords, ORIENTATION_PROMPT };
