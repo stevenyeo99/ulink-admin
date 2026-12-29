@@ -53,6 +53,11 @@ const AI_SWITCHES: { key: SwitchKey; title: string; text: string }[] = [
     text: "API cases: when the AI couldn't tell if a voucher has vitamins or supplements, was unsure (at or below the threshold above), or read no amount, the case waits for a person to set each voucher's rejected amount and remark before the revision goes to IAS.",
   },
   {
+    key: 'readDatesFromPhotos',
+    title: 'Read the dates on photos a second time',
+    text: 'Email and API cases: the AI reads each photo page again at full size, only for the dates, so that handwritten dates are read better. This takes one more AI call for each photo page. If the saved medical record date is not on the photo, the case waits for a person, who sees both dates.',
+  },
+  {
     key: 'usePastCorrections',
     title: 'The AI learns from trusted corrections',
     text: "Before the AI reads a claim, it gets up to 5 trusted reviewer notes from past claims of the same hospital or clinic (what was misread, and why). It never gets a past amount, date or name — every value comes from this claim's own pages. The case page shows which notes it used.",

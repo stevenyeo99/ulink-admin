@@ -40,6 +40,8 @@ export interface Switches {
   vitaminsBlockStp: boolean;
   // Reviewer notes from past claims of the same hospital given to the AI — lessons, never values (SYSTEM_4 F3). On by default.
   usePastCorrections: boolean;
+  // The dates on photo pages are read a second time from the full-size photo. Off by default.
+  readDatesFromPhotos: boolean;
   // Which cases the system works on (SYSTEM_4 E4-01); a source switched off has no pipeline runs and no tab.
   emailCasesEnabled: boolean;
   apiCasesEnabled: boolean;

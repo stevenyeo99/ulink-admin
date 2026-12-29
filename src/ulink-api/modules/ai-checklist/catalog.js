@@ -140,7 +140,7 @@ const CHECKS = [
     onFail: 'The value is marked unsure for a person. If the System settings hold switches are on, the case waits for a person.' },
   { code: 'FIELDS_READ', section: 'aiRead', question: 'How sure was the AI of what it read?', label: 'Key values read clearly', effect: 'info', usesAi: true,
     does: 'How sure the AI was of each key value. At or below the confidence threshold (System settings), the value is unsure.',
-    onFail: 'The value is marked unsure for a person. If the System settings hold switches are on, the case waits for a person.' },
+    onFail: 'The value is marked unsure for a person. If the System settings hold switches are on, the case waits for a person. A medical record date that does not agree with the photo of its page always waits for a person.' },
 ];
 
 // Risk if you mark it OK (SYSTEM_5 review actions, owner 2026-10-27): shown on the review page next to each finding and in

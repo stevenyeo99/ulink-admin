@@ -42,6 +42,13 @@ it('counts a passed item at or below the threshold as unsure — not a rule with
   expect(unsurePassedPoints({ passed: false, checklist: [{ label: 'x', passed: false, confidence: 0.3 }] })).toEqual([]);
 });
 
+// The medical record date is not on the photo of its page (claim-recognition/service.js checkRecordDate).
+const photoDoubt = {
+  code: 'FIELDS_READ', label: 'Key values read clearly', passed: true, confidence: 0,
+  fields: [{ field: 'medical_record.date', label: 'Medical record date', value: '2026-09-23', confidence: 0, reason: 'The photo reads "23/9/28"', photo: 'The photo reads "23/9/28"' }],
+};
+const doubtful = { ...passed(0.95), checklist: [...passed(0.95).checklist, photoDoubt] };
+
 describe('email case', () => {
   const caseRecord = { id: 'case-1', currentStatus: 'READY_FOR_DOCUMENT_CHECKING', createdAt: '2026-10-14T01:00:00Z' };
   const persist = (confidence) => documentChecking.persistOutcome(caseRecord, { outcome: 'DOCUMENT_CHECKED', result: passed(confidence) });
@@ -62,6 +69,26 @@ describe('email case', () => {
     await persist(0.95);
     expect(Case.update.mock.calls[0][0]).toMatchObject({ currentStatus: 'MEMBER_VERIFIED' });
   });
+});
+
+it('a medical record date that is not on its photo waits for a person, whatever the switch (email and API)', async () => {
+  switchOn(false);
+  await documentChecking.persistOutcome({ id: 'case-1', currentStatus: 'READY_FOR_DOCUMENT_CHECKING', createdAt: '2026-10-14T01:00:00Z' }, { outcome: 'DOCUMENT_CHECKED', result: doubtful });
+  expect(Case.update.mock.calls[0][0]).toMatchObject({ currentStatus: 'DOCUMENTS_UNSURE' });
+
+  const api = async (outcome, result) => {
+    documentChecking.checkCase.mockResolvedValue({ outcome, result });
+    return apiDocumentJob.process({ caseRecord: { id: 'case-1', source: 'API', claimNo: '2610140001', createdAt: '2026-10-14T01:00:00Z' }, input: { 'api-claim-recognition': { recognizedType: 'ayas_member_claim', extractedFields: {} } } });
+  };
+  const result = await api('DOCUMENT_CHECKED', doubtful);
+  expect(result.nextStatus).toBe('API_DOCUMENTS_UNSURE');
+  expect(result.message).toContain('Medical record date (The photo reads "23/9/28")');
+  // Only the amounts differ too: not on to claim preparation before a person decided the date.
+  const amounts = { passed: false, issues: ['Amounts differ'], details: [{ code: 'VOUCHER_AMOUNT_MISMATCH' }], checklist: [{ code: 'VOUCHER_AMOUNT_MISMATCH', label: 'Voucher amount', passed: false }] };
+  expect((await api('INCOMPLETE', amounts)).nextStatus).toBe('API_INCOMPLETE');
+  const held = await api('INCOMPLETE', { ...amounts, checklist: [...amounts.checklist, photoDoubt] });
+  expect(held.nextStatus).toBe('API_DOCUMENTS_REVIEW');
+  expect(held.message).toContain('Medical record date: The photo reads "23/9/28"');
 });
 
 describe('API case', () => {

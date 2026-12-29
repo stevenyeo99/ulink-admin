@@ -2,7 +2,7 @@ const config = require('../../config');
 const { runApiJob } = require('../api-pipeline/runApiJob');
 const { checkCase, missingDocumentItems, issuesDedupeKey } = require('../document-checking/service');
 const { getSettings } = require('../settings/settings');
-const { replyDiffers, heldDocumentPoints, unsurePassedPoints, amountOnly } = require('../document-checking/holdForReview');
+const { personDecides, heldDocumentPoints, unsurePassedPoints, amountOnly } = require('../document-checking/holdForReview');
 const { correctionHold, askCovers, requestsReleased } = require('../ai-feedback/corrections');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
 const { caseBasics } = require('../assessment-summary/journey');
@@ -85,7 +85,8 @@ async function processCase({ caseRecord, input }) {
   // Only the amount check failed (owner 2026-11-12, UAT AYA-CL-26034500): no stop here and no customer email — on to
   // claim preparation, which stops at API_PREPARATION_REVIEW before the revise. A person corrects the line amounts (or
   // marks the check OK) and decides the preparation on one page. "Ask the customer" chosen: the normal request below.
-  if (!askCovers(result, extractedFields) && amountOnly(result)) {
+  // Not with a point a person must decide first (personDecides): that waits here with the amounts.
+  if (!askCovers(result, extractedFields) && amountOnly(result) && !personDecides(result)) {
     return {
       output: { outcome, documentCheckResult: result, checkedAt: new Date().toISOString(), email: null },
       nextStatus: OUTCOME_TO_STATUS[outcome],
@@ -137,7 +138,7 @@ async function processCase({ caseRecord, input }) {
   // Passed, but the AI was unsure about an item (settings.holdUnsureDocumentPass, SYSTEM_4 E4-09): a person confirms
   // (API_DOCUMENTS_UNSURE) before the IAS revision; confirmed, it continues as documents complete.
   const unsurePassed = result.passed ? unsurePassedPoints(result) : [];
-  if (requested.length || (unsurePassed.length && (replyDiffers(result) || (await getSettings()).holdUnsureDocumentPass))) {
+  if (requested.length || (unsurePassed.length && (personDecides(result) || (await getSettings()).holdUnsureDocumentPass))) {
     return {
       output: {
         outcome, documentCheckResult: result, checkedAt: new Date().toISOString(), email: null,

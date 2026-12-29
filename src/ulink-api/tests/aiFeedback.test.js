@@ -412,6 +412,15 @@ describe('POST /api/cases/:id/confirmations — "✓ Right" (E5b)', () => {
     expect((await send({ kind: 'value', item: 'policy.policy_no' }, row())).status).toBe(400); // not read
   });
 
+  it('no medical record date, but a photo shows the visit date: Mark OK says that the page is not the record', async () => {
+    AiFeedback.findAll.mockResolvedValue([]);
+    const read = (evidence) => row({ extractedFields: { ...fields(), medical_record: { present: true, date: null }, field_evidence: [{ field: 'medical_record.date', page: 'claim.pdf - page 3', ...evidence }] } });
+    const body = { kind: 'value', item: 'medical_record.date', reason: R };
+    expect((await send(body, read({ confidence: 0, photo: 'the photo reads "22/8/26"' }))).status).toBe(200);
+    expect(AiFeedback.create).toHaveBeenCalledWith(expect.objectContaining({ item: 'medical_record.date', correctedValue: null }));
+    expect((await send(body, read({ confidence: 0 }))).status).toBe(400);
+  });
+
   it('refuses a value a person corrected (that is "Mark trusted"), and trusting a confirmation', async () => {
     AiFeedback.findAll.mockResolvedValue([]);
     const corrected = { ...fields(), corrections: [{ item: 'claimant.claimant_nrc_passport', kind: 'value' }] };

@@ -897,7 +897,7 @@ function buildDateConsistencyChecklist(extractedFields) {
   ];
 }
 
-function evaluateDocumentChecks(extractedFields) {
+function evaluateDocumentChecks(extractedFields, off = new Map()) {
   const entries = evidenceEntries(extractedFields);
   const flags = [...evaluateMandatoryFieldFlags(extractedFields), ...(checkTreatmentDateConsistency(extractedFields) || [])];
   const issues = [...new Set([
@@ -908,12 +908,12 @@ function evaluateDocumentChecks(extractedFields) {
     ...issues.map((issue) => ({ issue, ...reasonForIssue(issue, extractedFields) })),
     ...flags.map((flag) => ({ issue: issueForFlag(flag), code: flag.code, reason: reasonForFlag(flag) })),
   ];
-  const checklist = [
+  const checklist = withPhotoDate([
     ...buildEvaluatorChecklist(extractedFields),
     ...buildMandatoryFieldChecklist(extractedFields),
     ...buildDateConsistencyChecklist(extractedFields),
   ].map((item) => withFieldConfidence(item, entries, extractedFields))
-    .map((item) => (CHECK_FIELDS[item.code] ? { ...item, editItems: editItemsFor(item.code, extractedFields) } : item));
+    .map((item) => (CHECK_FIELDS[item.code] ? { ...item, editItems: editItemsFor(item.code, extractedFields) } : item)), entries, off);
   return { issues, passed: issues.length === 0, details, flags, checklist };
 }
 
@@ -1333,6 +1333,7 @@ function evidenceEntries(fields) {
   const keyFields = [...byField.values()].map((e) => ({
     field: e.field, label: FIELD_LABELS[e.field], value: valueAt(fields, e.field) ?? null,
     confidence: e.confidence ?? null, reason: e.reason ?? null, page: e.page ?? null,
+    ...(e.photo && { photo: e.photo }),
   }));
   const vouchers = (fields.invoices?.items || []).map((item, i) => (item.evidence ? {
     field: `voucher ${i + 1}`,
@@ -1344,6 +1345,21 @@ function evidenceEntries(fields) {
     voucher: item,
   } : null)).filter(Boolean);
   return [...keyFields, ...vouchers];
+}
+
+// The medical record date does not agree with the photo of its page (claim-recognition/service.js checkRecordDate).
+const photoDoubt = (entry) => Boolean(entry?.photo) && entry.confidence === 0;
+// What the photo reads goes on the first of these checks that failed: the person decides the date there. A doubt no
+// failed check reports stays on the value itself ("Key values read clearly"), and holds the case (holdForReview.js).
+const RECORD_DATE_CHECKS = ['NO_MEDICAL_REPORT', 'TREATMENT_DATE_INCONSISTENT', 'INVOICE_DATE_INCONSISTENT'];
+// off: the checks turned off on the AI checklist page, which report nothing (switches.js).
+function withPhotoDate(checklist, entries, off) {
+  const entry = entries.find((e) => e.field === 'medical_record.date' && e.photo);
+  const code = entry && RECORD_DATE_CHECKS.find((c) => !off.has(c) && checklist.some((item) => item.code === c && item.passed === false));
+  if (!code) return checklist;
+  return checklist.map((item) => (item.code !== code ? item : {
+    ...item, note: [item.note ?? item.reason, entry.photo].filter(Boolean).join(' '), ...(photoDoubt(entry) && { usedFields: [entry.field] }),
+  }));
 }
 
 const leastSure = (entries) => entries.filter((e) => typeof e.confidence === 'number')
@@ -1410,7 +1426,8 @@ function withFieldConfidence(item, entries, fields) {
   if (!uses || item.passed !== true || (uses.compared && !uses.compared(item))) return item;
   if (uses.anyOne && uses.paths.some((path) => valueAt(fields, path) != null
     && !entries.some((e) => e.field === path && isUnsure(e.confidence)))) return item;
-  const unsure = entries.filter((e) => isUnsure(e.confidence)
+  // A date that does not agree with its photo is one finding, on the value: not repeated on each check that used it.
+  const unsure = entries.filter((e) => isUnsure(e.confidence) && !photoDoubt(e)
     && (uses.paths.includes(e.field) || (uses.vouchers && e.voucher && uses.vouchers(e.voucher))));
   const least = leastSure(unsure);
   if (!least || (item.confidence != null && item.confidence <= least.confidence)) return item;
@@ -1427,7 +1444,8 @@ function fieldsReadCheck(fields, checklist = []) {
     const e = { ...entry };
     delete e.voucher; // the voucher item itself is not stored with the line
     const by = checklist.find((item) => item.usedFields?.includes(e.field));
-    return by ? { ...e, reportedBy: by.code } : e;
+    // Reported on a failed check: decided there, so the value itself is not open too.
+    return by ? { ...e, reportedBy: by.code, ...(photoDoubt(e) && { confidence: null }) } : e;
   });
   if (!entries.length) return null;
   const least = leastSure(entries);
@@ -1496,7 +1514,9 @@ function pagesFor(item, fields) {
     return (fields.document_list || []).filter((d) => d.page && source.kinds.includes(d.kind)).map((d) => ({ what: source.what, page: d.page }));
   };
   let pages = [];
-  if (PAGE_SOURCES[item.code]) pages = PAGE_SOURCES[item.code].flatMap(fromSource);
+  // No medical record, but a photo with the visit date: that page (withPhotoDate).
+  if (item.code === 'NO_MEDICAL_REPORT' && item.usedFields) pages = item.usedFields.flatMap(fromField);
+  else if (PAGE_SOURCES[item.code]) pages = PAGE_SOURCES[item.code].flatMap(fromSource);
   // The values check names the values it found a problem in.
   else if (item.code === 'VALUE_FORMAT') {
     pages = (item.usedFields || []).flatMap((f) => {
@@ -1524,4 +1544,4 @@ function forCasePage(documentCheckResult, extractedFields) {
   };
 }
 
-module.exports = { ISSUES, FIELD_LABELS, MEDICAL_KINDS, JUDGMENT_CHECKLIST_LABELS, issueForFlag, isUnsure, evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, vitaminRejection, documentListCheck, benefitTypeCheck, documentDatesCheck, replyDifferencesCheck, withEditItems, forCasePage, formatCheck, fieldsReadCheck, isRealDate, valueAt };
+module.exports = { ISSUES, FIELD_LABELS, MEDICAL_KINDS, JUDGMENT_CHECKLIST_LABELS, issueForFlag, isUnsure, photoDoubt, evaluateDocumentChecks, evaluateJudgmentDependentChecks, vitaminCheck, vitaminRejection, documentListCheck, benefitTypeCheck, documentDatesCheck, replyDifferencesCheck, withEditItems, forCasePage, formatCheck, fieldsReadCheck, isRealDate, valueAt };

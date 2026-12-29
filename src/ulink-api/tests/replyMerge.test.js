@@ -24,7 +24,7 @@ const { mergeReading, keepDecided } = require('../modules/claim-recognition/repl
 const { readStoredPages, recognizeCase } = require('../modules/claim-recognition/service');
 const { getStorageAdapter } = require('../storage');
 const { replyDifferencesCheck, evaluateDocumentChecks } = require('../modules/document-checking/checklist');
-const { replyDiffers } = require('../modules/document-checking/holdForReview');
+const { personDecides } = require('../modules/document-checking/holdForReview');
 const { correctionOptions, applyVerdicts, applyCorrection } = require('../modules/ai-feedback/corrections');
 const { rememberedMatch } = require('../modules/document-checking/identityJudgment');
 
@@ -195,7 +195,7 @@ describe('the stop for a person', () => {
   it('shows both values and the new voucher, and holds the case', () => {
     expect(line.note).toContain('Account number: the claim has "3571050036770244", the new documents show "999888"');
     expect(line.note).toContain('Voucher 2 (30,000, 2026-10-09) is new');
-    expect(replyDiffers({ checklist: [line] })).toBe(true);
+    expect(personDecides({ checklist: [line] })).toBe(true);
     expect(line.editItems).toEqual(['bank.bank_account_number', 'invoices.items.1.subtotal']);
   });
 
@@ -204,10 +204,10 @@ describe('the stop for a person', () => {
     expect(option).toMatchObject({ current: false, covers: line.covers });
     const marked = { ...verdict('REPLY_DIFFERENCES'), covers: option.covers };
     const result = (l) => applyVerdicts({ issues: [], details: [], flags: [], checklist: [l] }, [marked]);
-    expect(replyDiffers(result(line))).toBe(false);
-    expect(replyDiffers(result({ ...line, covers: [...line.covers, 'voucher 1'] }))).toBe(true);
+    expect(personDecides(result(line))).toBe(false);
+    expect(personDecides(result({ ...line, covers: [...line.covers, 'voucher 1'] }))).toBe(true);
     // One difference revised and the rest marked OK, in one save.
-    expect(replyDiffers(result({ ...line, covers: line.covers.slice(1) }))).toBe(false);
+    expect(personDecides(result({ ...line, covers: line.covers.slice(1) }))).toBe(false);
     // The next reply starts clean.
     const next = merge({ ...fields, corrections: [marked] }, reading('other'));
     expect(replyDifferencesCheck(next.fields)).toBeNull();
@@ -237,6 +237,16 @@ describe('saved page readings', () => {
     mockStored.set('f1.pages.json', Buffer.from('{broken'));
     await readStoredPages(storage, file, { reuse: true });
     expect(transcribePage).toHaveBeenCalledTimes(4);
+  });
+
+  it('read again when the dates on a photo were not read the last time', async () => {
+    const storage = getStorageAdapter();
+    await readStoredPages(storage, file);
+    const saved = JSON.parse(mockStored.get('f1.pages.json').toString());
+    saved.pages[0].dates = false;
+    mockStored.set('f1.pages.json', Buffer.from(JSON.stringify(saved)));
+    await readStoredPages(storage, file, { reuse: true });
+    expect(transcribePage).toHaveBeenCalledTimes(2);
   });
 });
 

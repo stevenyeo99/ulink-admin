@@ -226,7 +226,8 @@ export function FindingsPanel({
   const emailsOn = useDocumentEmailsOn();
   // The value / verdict a "✓ Right" would confirm now (as the API's option.current); items read as nothing are skipped.
   const currentOf = (item: string) => options.find((o) => `${o.kind}:${o.item}` === item)?.current ?? null;
-  const toConfirm = (f: Finding) => f.confirms.filter((item) => currentOf(item) != null);
+  // No medical record date, but a photo shows the visit date: Mark OK says that the page is not the medical record.
+  const toConfirm = (f: Finding) => f.confirms.filter((item) => currentOf(item) != null || (f.field === 'medical_record.date' && f.confidence === 0));
   const isConfirmed = (f: Finding) => toConfirm(f).length > 0 && toConfirm(f).every((item) => confirmed.has(item) && confirmed.get(item) === currentOf(item));
   const [showPassed, setShowPassed] = useState(false);
   // Checks that had nothing to compare: nothing to do, so folded like the passed ones.

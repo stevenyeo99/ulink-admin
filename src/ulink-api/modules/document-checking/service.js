@@ -10,7 +10,7 @@ const { queueDedupedTask } = require('../shared/emailTaskQueue');
 const { buildAssessmentSummary, assessmentSummaryText } = require('../assessment-summary/summary');
 const { overridesFromEvents } = require('../case-override/override');
 const { getSettings, DOCUMENT_EMAIL_SKIPPED } = require('../settings/settings');
-const { replyDiffers, heldDocumentPoints, unsurePassedPoints } = require('./holdForReview');
+const { personDecides, heldDocumentPoints, unsurePassedPoints } = require('./holdForReview');
 const { forCase } = require('../llm-calls/log');
 const { openRequests, withRequests, requestHold, requestedLines, customerDedupeKey, requestedDedupeKey } = require('../case-requests/requests');
 
@@ -167,10 +167,10 @@ async function checkCase(caseRecord) {
   const confirmations = await AiFeedback.findAll({ where: { caseId: caseRecord.id, kind: 'confirm' } });
   const fields = withConfirmedValues(caseRecord.extractedFields, confirmations);
 
-  const stage1 = evaluateDocumentChecks(fields);
-  const documentList = documentListCheck(fields);
   // Checks a super admin switched off (AI checklist page): skipped, shown as Turned off (SYSTEM_5 phase B).
   const off = await switchedOff();
+  const stage1 = evaluateDocumentChecks(fields, off);
+  const documentList = documentListCheck(fields);
   // The AI is asked again only when a name it compares changed (Freshdesk feedback 2026-12-28, Phase 4).
   const { match, comparisons } = rememberedMatch(caseRecord.documentCheckResult?.comparisons);
   const judgments = await runJudgments(fields, off, match);
@@ -281,7 +281,7 @@ async function persistOutcome(caseRecord, rawOutcome) {
   // Passed, but the AI was unsure about an item: a person confirms before claim preparation — only with the switch on
   // (settings.holdUnsureDocumentPass, SYSTEM_4 E4-09).
   const unsurePassed = outcome.result.passed ? unsurePassedPoints(outcome.result) : [];
-  const confirm = requested.length > 0 || (unsurePassed.length > 0 && (replyDiffers(outcome.result) || (await getSettings()).holdUnsureDocumentPass));
+  const confirm = requested.length > 0 || (unsurePassed.length > 0 && (personDecides(outcome.result) || (await getSettings()).holdUnsureDocumentPass));
   return sequelize.transaction(async (transaction) => {
     const prevStatus = caseRecord.currentStatus;
     const newStatus = held ? 'DOCUMENTS_REVIEW' : lines.length ? 'INCOMPLETE' : confirm ? 'DOCUMENTS_UNSURE' : OUTCOME_TO_STATUS[outcome.outcome];

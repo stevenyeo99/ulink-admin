@@ -21,7 +21,11 @@ Return fields:
   actually written/printed on the record itself, exactly as transcribed. A hospital note-pad's
   pre-printed letterhead often lists generic credentials (e.g. "M.B.,B.S, M.Med Sc, MRCP...")
   as boilerplate with no name attached -- that is not a doctor's name. Use null for anything
-  not actually present in the transcript, not a best guess.
+  not actually present in the transcript, not a best guess. For `date`, when a page has "Dates on this
+  page, read from the full-size photo:", use that reading, not the transcript's date.
+  Only when it says "none", is marked "not sure" or has a `?` can the transcript's date still be the
+  better one. A "print" date is usually the form's own revision date and a "follow_up" date is the next
+  appointment: neither is the visit date, unless it is a printed patient label or a stamp of the visit.
 - `presence_confidence` / `presence_reason`: explain and score the `present` call above -- one
   short sentence on what you actually saw, and a 0.0-1.0 confidence. A bill/invoice/receipt
   that happens to name a patient, doctor, or clinic in its own letterhead is NOT a medical

@@ -11,8 +11,6 @@ Meeting Note STP 2026-12-07
 
 Meeting Note STP 2026-12-11
 2. check more on myanmar language OCR
-3. take a look on treatment date free style extract (as long date written & print on medical form)
-	- multiple treatment date as candidate (if ayas form & voucher got match, could be the actual medical date)
 4. check claimant name & DOB for case dependent (usuall ayas api is parent)
 6. policy contract document to be check & apply into AI knowledge RAG
 7. user selected the plan, benefit (but still stucl on the same pipeline entry)
@@ -44,7 +42,9 @@ U / Daw — more formal and respectful.
 
 Meeting Note STP 2026-12-11
 1. never select thailand zone plan (benefit plan) = DONE
-5. incur date claim checking (show duplicate claim numbers on the detail checklist) = DONE
+3. take a look on treatment date free style extract (as long date written & print on medical form)
+	- multiple treatment date as candidate (if ayas form & voucher got match, could be the actual medical date) = DONE
+2. incur date claim checking (show duplicate claim numbers on the detail checklist) = DONE
 
 Meeting Note STP 2026-12-18
 3. bank account number just pick the number = DONE

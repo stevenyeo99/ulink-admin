@@ -17,6 +17,8 @@ const { pastCorrectionNotes } = require('../ai-feedback/memory');
 const { readDoctorFollowUp } = require('./doctorFollowUp');
 const { burmeseOcrText } = require('./burmeseOcr');
 const { turnedReading, ORIENTATION_PROMPT } = require('./sidewaysPage');
+const { readPageDates, pageDatesOn, datesReading, datesByPage, datesLike, recordDateDoubt, toIsoDate, PAGE_DATES_PROMPT } = require('./pageDates');
+const { MEDICAL_KINDS } = require('../document-checking/checklist');
 const { mergeReading, keepDecided } = require('./replyMerge');
 const { hasBurmese } = require('../ias-claim-preparation/medicalTranslation');
 const { failedCodes } = require('../ai-feedback/corrections');
@@ -73,17 +75,18 @@ async function transcribePages(buffer, filename, label) {
     const pageTexts = [];
     for (const page of pages) {
       const imageBuffer = await fs.promises.readFile(page.filePath);
-      // Side by side: the page reading, and the sideways check (sidewaysPage.js — a document photographed sideways,
-      // read again upright).
-      const [text, turned] = await Promise.all([
+      // Side by side: the page reading, the sideways check (sidewaysPage.js — a document photographed sideways, read
+      // again upright) and the dates on a photo at its full size (pageDates.js).
+      const [text, turned, dates] = await Promise.all([
         transcribePage({ imageBuffer, instruction: TRANSCRIBE_INSTRUCTION }),
         turnedReading(page, imageBuffer, TRANSCRIBE_INSTRUCTION),
+        readPageDates(page),
       ]);
       // Typed Burmese: Tesseract's reading (burmeseOcr.js).
       const ocr = hasBurmese(text) ? await burmeseOcrText(page) : null;
-      // turned / ocr are kept apart from the page text: only the extraction gets them (pushPage → extraReadings), so the
+      // turned / ocr / dates are kept apart from the page text: only the extraction gets them (pushPage → extraReadings), so the
       // backstops that search the page text (account number, date of birth) and the other prompts see no change.
-      pageTexts.push({ pageNumber: page.pageNumber, text, turned, ocr });
+      pageTexts.push({ pageNumber: page.pageNumber, text, turned, ocr, dates });
     }
     return pageTexts;
   } finally {
@@ -97,7 +100,7 @@ async function transcribePages(buffer, filename, label) {
 // ponytail: the raster DPI and the OCR tools are not in the version; add them if one changes.
 const pagesVersion = (buffer) => [
   crypto.createHash('sha256').update(buffer).digest('hex'),
-  ...[TRANSCRIBE_INSTRUCTION, ORIENTATION_PROMPT].map((prompt) => promptOf(prompt).promptVersion),
+  ...[TRANSCRIBE_INSTRUCTION, ORIENTATION_PROMPT, ...(pageDatesOn() ? [PAGE_DATES_PROMPT] : [])].map((prompt) => promptOf(prompt).promptVersion),
   config.llm.visionModel,
 ].join('|');
 
@@ -112,7 +115,8 @@ async function readStoredPages(storage, { storageRef, filename, label }, { reuse
   if (reuse) {
     // No saved reading (an older case), or a broken file: the pages are read.
     const saved = await storage.get(savedRef).then((bytes) => JSON.parse(bytes.toString('utf8'))).catch(() => null);
-    if (saved?.version === version && Array.isArray(saved.pages)) return saved.pages;
+    if (saved?.version === version && Array.isArray(saved.pages)
+      && !saved.pages.some((page) => page.dates === false)) return saved.pages; // false: the dates on a photo were not read
   }
   const pages = await transcribePages(buffer, filename, label);
   await storage.put(savedRef, Buffer.from(JSON.stringify({ version, pages })))
@@ -130,12 +134,13 @@ async function readStoredPages(storage, { storageRef, filename, label }, { reuse
  * from storage rather than fetched and stored again.
  */
 // One page's chunk, "[<label> - page N]\n<text>"; its extra readings (the upright reading of a sideways photo, the
-// Burmese OCR) under the same label, in extraReadings — for the extraction only (extract-fields.md).
+// Burmese OCR, the dates on the photo) under the same label, in extraReadings — for the extraction only (extract-fields.md).
 function pushPage(chunks, extraReadings, label, page) {
   const name = `[${label} - page ${page.pageNumber}]`;
   chunks.push(`${name}\n${page.text}`);
   if (page.turned) extraReadings.push(`${name} The photo on this page, turned ${page.turned.direction} so it reads normally:\n${page.turned.text}`);
   if (page.ocr) extraReadings.push(`${name} Burmese OCR text (typed Burmese lines, each with the line before it):\n${page.ocr}`);
+  if (page.dates) extraReadings.push(datesReading(name, page.dates));
 }
 
 async function transcribeLinkedDocuments(attachment, pdfBuffer, storage, extraReadings = [], options = {}) {
@@ -637,7 +642,7 @@ function mentionsBillLikeDocument(reason) {
  * escalation path; the existing INCOMPLETE/resubmit-request flow is the safety net, not a new
  * manual-review state (confirmed: no manual review at this stage of the project).
  */
-async function applyMedicalRecordFallback(fields, transcriptChunks) {
+async function applyMedicalRecordFallback(fields, transcriptChunks, extraReadings = []) {
   const record = fields.medical_record || {};
   const missingEntirely = record.present !== true;
   const presentButIllegible = record.present === true && record.legible === false;
@@ -651,9 +656,12 @@ async function applyMedicalRecordFallback(fields, transcriptChunks) {
   const headingIndex = transcriptChunks.findIndex((chunk) => MEDICAL_RECORD_HEADING_PATTERN.test(chunk));
   if (headingIndex === -1) return fields;
 
-  const userText = presentButIllegible
+  const pagesText = presentButIllegible
     ? gatherAttachmentChunks(transcriptChunks, headingIndex).join('\n\n')
     : findMedicalRecordFallbackChunk(transcriptChunks, headingIndex);
+  // The dates read from the photos of these pages (pageDates.js).
+  const photoDates = extraReadings.filter((reading) => [...datesByPage([reading]).keys()].some((page) => pagesText.includes(`[${page}]`)));
+  const userText = [pagesText, ...photoDates].join('\n\n');
 
   let fallback;
   try {
@@ -662,6 +670,8 @@ async function applyMedicalRecordFallback(fields, transcriptChunks) {
       userText,
       jsonSchema: MEDICAL_RECORD_FALLBACK_SCHEMA,
     });
+    // This call copies the date as written ("25/4/2023"); every other date is YYYY-MM-DD.
+    if (fallback?.date) fallback.date = toIsoDate(fallback.date) ?? fallback.date;
   } catch {
     return fields; // fallback call itself failing is no worse than the status quo
   }
@@ -683,6 +693,45 @@ async function applyMedicalRecordFallback(fields, transcriptChunks) {
 
   if (fallback?.present !== true) return fields;
   return { ...fields, medical_record: merged };
+}
+
+// No medical record date, but a page that can be the record shows the visit date on its photo (AYA-CL-26034880: the AI
+// listed the doctor's page as "other"). Not on a vision claim with an eye test slip: that slip is its medical record.
+function missedRecordDate(fields, read, label) {
+  const visit = fields.claim?.accident_date || fields.claim?.appointment_date;
+  const listed = new Map((fields.document_list || []).filter((d) => d.page).map((d) => [label(d.page), d.kind]));
+  if (!visit || [...listed.values()].includes('eye_test_slip')) return fields;
+  const canBeRecord = (kind) => kind === 'other' || kind === 'medical_book_cover' || MEDICAL_KINDS.has(kind);
+  const found = [...read].find(([page, dates]) => canBeRecord(listed.get(page)) && datesLike(visit, dates));
+  if (!found) return fields;
+  const [page, dates] = found;
+  const reason = `No medical record date was saved, but the photo on ${page} reads ${datesLike(visit, dates)}, the visit date: look if this page is the medical record.`;
+  return replaceEvidence(fields, 'medical_record.date', { page, confidence: 0, reason, photo: reason });
+}
+
+// The saved medical record date against the photo of its own page (pageDates.js). Not on it: the value is marked unsure,
+// with both dates in the reason, and a person decides (holdForReview.js). On it: the date as written is kept for a failed
+// date check. photo: that text, on the value's evidence, so it goes when a person sets or confirms the value.
+// Its page: the one the AI named, else the medical pages it dated that day, else every medical page.
+function checkRecordDate(fields, extraReadings) {
+  const date = fields.medical_record?.date;
+  const evidence = Array.isArray(fields.field_evidence) ? fields.field_evidence.find((e) => e.field === 'medical_record.date') : null;
+  const read = datesByPage(extraReadings);
+  const label = (page) => String(page).trim().replace(/^\[|\]$/g, ''); // the AI copies the brackets at times
+  const medical = (fields.document_list || []).filter((d) => d.page && MEDICAL_KINDS.has(d.kind));
+  const sameDay = medical.filter((d) => d.date === date);
+  if (!date) return missedRecordDate(fields, read, label);
+  const pages = (evidence?.page ? [evidence] : (sameDay.length ? sameDay : medical)).map((d) => label(d.page));
+  // A page with no photo reading (typed, or the reading failed) can hold the date: no doubt then.
+  const shown = pages.find((page) => datesLike(date, read.get(page)));
+  if (shown) {
+    const photo = `The photo on ${shown} reads ${datesLike(date, read.get(shown))}.`;
+    return replaceEvidence(fields, 'medical_record.date', { confidence: null, reason: null, ...evidence, page: shown, photo });
+  }
+  if (!pages.length || !pages.every((page) => read.has(page))) return fields;
+  const [page] = pages;
+  const reason = recordDateDoubt(date, read.get(page));
+  return replaceEvidence(fields, 'medical_record.date', { page, confidence: 0, reason, photo: reason });
 }
 
 /**
@@ -779,13 +828,14 @@ async function extractFields(transcriptChunks, matchedRoute, extraReadings = [],
   }
 
   const normalizedFields = normalizeClaimantDob(normalizeDelegationLetter(dedupeInvoiceItems(fieldEvidenceList(checked))), transcriptChunks);
-  const withFallback = await applyMedicalRecordFallback(normalizedFields, transcriptChunks);
+  const withFallback = await applyMedicalRecordFallback(normalizedFields, transcriptChunks, extraReadings);
   // The fallback may have re-read the medical record from another page: the first read's evidence for its date no longer applies.
   const withRecordDate = withFallback.medical_record?.date !== normalizedFields.medical_record?.date
     ? replaceEvidence(withFallback, 'medical_record.date', null)
     : withFallback;
+  const withDateChecked = checkRecordDate(withRecordDate, extraReadings);
   // A lab voucher off the medical record date: the doctor's note and follow-up period are read too (doctorFollowUp.js).
-  const extractedFields = await readDoctorFollowUp(fillAccountNumberFromText(withRecordDate, transcriptChunks), transcriptChunks);
+  const extractedFields = await readDoctorFollowUp(fillAccountNumberFromText(withDateChecked, transcriptChunks), transcriptChunks);
   return { extractedFields: learnedFrom.length ? { ...extractedFields, learnedFrom } : extractedFields, schemaValidationError: null };
 }
 

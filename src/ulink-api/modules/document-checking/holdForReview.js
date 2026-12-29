@@ -1,5 +1,6 @@
 const { isLowConfidence } = require('../assessment-summary/summary');
 const { failLabel } = require('./resultLabels');
+const { photoDoubt } = require('./checklist');
 
 // Every further-documents request waits for a person (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md Phase 2): a failed
 // document check never emails the customer on its own. A person checks, then sends the request (the release) or
@@ -21,7 +22,16 @@ const amountOnly = (result) => {
     && codes.every((code) => ALWAYS_HOLD.has(code));
 };
 
-// The failed findings of a failed check, as the person reads them: why the request waits.
+// What a person decides before the case goes on, whatever the switch: the customer's new documents differ from the claim,
+// or the medical record date does not agree with the photo of its page.
+const personPoints = (documentCheckResult) => (documentCheckResult?.checklist || []).flatMap((item) => {
+  if (item.code === 'REPLY_DIFFERENCES') return item.passed === true && item.confidence === 0 ? [item.note] : [];
+  if (item.code === 'FIELDS_READ') return item.fields.filter((f) => !f.reportedBy && photoDoubt(f)).map((f) => `${f.label}: ${f.reason}`);
+  return [];
+});
+const personDecides = (documentCheckResult) => personPoints(documentCheckResult).length > 0;
+
+// The failed findings of a failed check, as the person reads them: why the request waits. With the other points to decide.
 function heldDocumentPoints(documentCheckResult) {
   if (documentCheckResult?.passed !== false) return [];
   // The findings are the check's details (one per issue). Information lines (vitamins) are no finding; with no details
@@ -33,7 +43,7 @@ function heldDocumentPoints(documentCheckResult) {
     // inconsistent with …", resultLabels.js) needs none.
     .map((item) => failLabel(item) ?? `Not met: ${item.label || item.code}`);
   // A failed check always holds, even one whose findings are only in its issues.
-  return points.length ? points : ['Documents are missing'];
+  return [...(points.length ? points : ['Documents are missing']), ...personPoints(documentCheckResult)];
 }
 
 // Switch "documents the AI passed but wasn't sure about: a person confirms first" (settings.holdUnsureDocumentPass,
@@ -48,15 +58,12 @@ function unsurePassedPoints(documentCheckResult) {
       if (item.code === 'REPLY_DIFFERENCES') return item.note;
       if (item.code === 'DOCUMENT_DATES') return `Medical documents without a date: ${item.note}`;
       if (item.code === 'FIELDS_READ') {
-        const unsure = item.fields.filter((f) => !f.reportedBy && isLowConfidence(f.confidence)).map((f) => `${f.label} (AI confidence ${shown(f.confidence)})`);
+        const unsure = item.fields.filter((f) => !f.reportedBy && isLowConfidence(f.confidence))
+          .map((f) => `${f.label} (${photoDoubt(f) ? f.reason : `AI confidence ${shown(f.confidence)}`})`);
         return `Values read with low confidence: ${unsure.join('; ')}`;
       }
       return `${item.label || item.code} (AI confidence ${shown(item.confidence)})`;
     });
 }
 
-// The customer's new documents differ from the claim: a person decides before the case goes on, whatever the switch.
-const replyDiffers = (documentCheckResult) => (documentCheckResult?.checklist || [])
-  .some((item) => item.code === 'REPLY_DIFFERENCES' && item.passed === true && item.confidence === 0);
-
-module.exports = { replyDiffers, heldDocumentPoints, unsurePassedPoints, amountOnly };
+module.exports = { personDecides, heldDocumentPoints, unsurePassedPoints, amountOnly };

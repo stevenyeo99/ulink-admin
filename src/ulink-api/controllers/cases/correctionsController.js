@@ -2,6 +2,7 @@ const { sequelize, Case, CaseEvent, ApiCaseStep, AiFeedback, CaseRequest } = req
 const { apiCaseView } = require('../../modules/api-pipeline/caseView');
 const { OVERRIDE_TARGETS } = require('../../modules/case-override/override');
 const { correctionOptions, validateCorrection, aiOriginal, applyCorrection, correctionText, recheckFrom, reasonLongEnough, REASON_TOO_SHORT, failedCodes, isVoucherMove, VOUCHER_REMOVE, mandatoryItem } = require('../../modules/ai-feedback/corrections');
+const { photoDoubt } = require('../../modules/document-checking/checklist');
 const { oneReview } = require('../../modules/assessment-summary/nextAction');
 const { withFindings, MAX_LINES, validateLines, openRequests } = require('../../modules/case-requests/requests');
 const { endClaim } = require('../../modules/case-claim/claim');
@@ -318,7 +319,10 @@ async function createConfirmation(req, res) {
   const option = correctionOptions(fields.extractedFields, fields.documentCheckResult, heldByMember(fields))
     .find((o) => o.kind === req.body?.kind && o.item === req.body?.item);
   if (!option || option.item.startsWith('member:')) return res.status(400).json({ error: { message: 'Pick a value or check of this case.', status: 400 } });
-  if (option.current == null) return res.status(400).json({ error: { message: `${option.label}: the AI read nothing to confirm.`, status: 400 } });
+  // No medical record date, but the photo of a page shows the visit date: Mark OK says that the page is not the record.
+  const evidence = fields.extractedFields.field_evidence;
+  const doubt = Array.isArray(evidence) && evidence.some((e) => e.field === option.item && photoDoubt(e));
+  if (option.current == null && !doubt) return res.status(400).json({ error: { message: `${option.label}: the AI read nothing to confirm.`, status: 400 } });
   // Mark OK on an unsure value needs a reason, as every review action does (SYSTEM_5 review actions, owner 2026-10-27).
   if (!reasonLongEnough(req.body?.reason)) return res.status(400).json({ error: { message: REASON_TOO_SHORT, status: 400 } });
 

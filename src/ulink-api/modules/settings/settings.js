@@ -48,6 +48,9 @@ const DEFAULTS = {
   // only, never past values (SYSTEM_4 F3, E4-15 step 4). Off: the AI reads every claim without them. On from the start —
   // the owner approved it so (2026-10-16); it does nothing until a correction is marked trusted.
   usePastCorrections: true,
+  // The dates on each photo page are read a second time from the full-size photo (claim-recognition/pageDates.js): one more
+  // AI call per photo page. Off until the owner turns it on (2026-12-29).
+  readDatesFromPhotos: false,
   // API cases: which IAS policies (policyRefNo on the claim list row) become cases. all: every policy. include: only
   // the claims of apiPolicyRefNos. exclude: every claim but those of apiPolicyRefNos. An empty list filters nothing.
   // 'include' by default: a list saved before the mode existed keeps meaning "only these".

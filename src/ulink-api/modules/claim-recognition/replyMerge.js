@@ -250,7 +250,8 @@ function keepDecided(previous, reading) {
   for (const path of paths) {
     const kept = valueAt(previous, path);
     const read = valueAt(reading, path);
-    if (empty(kept) || read === kept) continue;
+    // A person's value keeps its own evidence, also when the AI now reads the same: they settled the doubt.
+    if (empty(kept) || (read === kept && !byPerson.includes(path))) continue;
     const [section, key] = path.split('.');
     fields[section] = { ...fields[section], [key]: kept };
     const before = (previous.field_evidence || []).filter((e) => e.field === path);
