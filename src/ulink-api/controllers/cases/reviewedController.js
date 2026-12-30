@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const { Case, CaseEvent, ApiCaseStep, JobLock, PipelineRun } = require('../../db/models');
 const { CASE_STATUSES } = require('../../modules/case-status/catalog');
 const { POLICY_NAME_ATTRIBUTES, policyNames } = require('../../modules/shared/policyNames');
+const { inScope } = require('../../modules/auth/caseScope');
 const logger = require('../../utils/logger');
 
 const reviewLane = () => require('../../modules/review-lane/lane'); // at call time: the lane loads every job module
@@ -18,19 +19,21 @@ const DECISIONS = ['MANUAL_CORRECTION', 'MANUAL_RECHECK', 'ASK_CUSTOMER', 'INFOR
 async function getReviewed(req, res) {
   const source = ['EMAIL', 'API'].includes(req.query.source) ? req.query.source : null;
   const cases = await Case.findAll({
-    where: { reviewPendingAt: { [Op.ne]: null }, ...(source ? { source } : {}) },
+    where: inScope(req, { reviewPendingAt: { [Op.ne]: null }, ...(source ? { source } : {}) }),
     attributes: ['id', 'source', 'currentStatus', 'claimNo', 'tpaCaseNumber', 'reviewPendingAt', 'reviewPendingBy', ...POLICY_NAME_ATTRIBUTES],
     order: [['reviewPendingAt', 'ASC']],
   });
   const ids = cases.map((c) => c.id);
   const since = cases.length ? new Date(Math.min(...cases.map((c) => new Date(c.reviewPendingAt).getTime())) - 5000) : new Date();
   const { REVIEW_JOBS, PIPELINE, LANES, STALE_MS } = reviewLane();
-  const [events, steps, lastRound, apiLock, emailLock] = await Promise.all([
+  const [events, steps, lastRound, apiLock, emailLock, waitingApi] = await Promise.all([
     ids.length ? CaseEvent.findAll({ where: { caseId: ids, reasonCode: DECISIONS, createdAt: { [Op.gte]: since } }, order: [['createdAt', 'DESC']] }) : [],
     ids.length ? ApiCaseStep.findAll({ where: { caseId: ids, job: REVIEW_JOBS, updatedAt: { [Op.gte]: since } }, order: [['updatedAt', 'DESC']] }) : [],
     PipelineRun.findOne({ where: { pipeline: PIPELINE }, order: [['startedAt', 'DESC']] }),
     JobLock.findByPk(LANES.API.lock),
     JobLock.findByPk(LANES.EMAIL.lock),
+    // The lane's health (Overview): every waiting API case, also those outside the user's scope. A number only.
+    Case.count({ where: { source: 'API', reviewPendingAt: { [Op.ne]: null } } }),
   ]);
   // A lock left by a stopped API is not a running round (the next trigger takes it over).
   const live = (lock) => Boolean(lock?.running && lock.startedAt && Date.now() - new Date(lock.startedAt).getTime() <= STALE_MS);
@@ -57,7 +60,7 @@ async function getReviewed(req, res) {
     };
   });
   res.json({
-    items, total: items.length, highlighted: items.filter((i) => i.highlighted).length,
+    items, waitingApi, total: items.length, highlighted: items.filter((i) => i.highlighted).length,
     lastRoundAt: lastRound?.startedAt ?? null, lastRoundRunning: running, highlightMinutes: HIGHLIGHT_MINUTES,
   });
 }
@@ -69,7 +72,7 @@ async function runReviewed(req, res) {
     return res.status(400).json({ error: { message: `Choose 1 to ${MAX_RUN} cases.`, status: 400 } });
   }
   const unique = [...new Set(ids)];
-  const cases = await Case.findAll({ where: { id: unique }, attributes: ['id', 'source', 'currentStatus', 'reviewPendingAt', 'claimNo'] });
+  const cases = await Case.findAll({ where: inScope(req, { id: unique }), attributes: ['id', 'source', 'currentStatus', 'reviewPendingAt', 'claimNo'] });
   const notMarked = unique.filter((id) => !cases.some((c) => c.id === id && c.reviewPendingAt));
   if (notMarked.length) {
     return res.status(400).json({ error: { message: `Only cases being checked again after a decision can run here. Not one of them: ${notMarked.length} case(s).`, status: 400, notMarked } });

@@ -5,7 +5,7 @@ process.env.JWT_SECRET = 'test-secret-for-jwt';
 
 jest.mock('../db/models', () => {
   const actual = jest.requireActual('../db/models');
-  return { ...actual, User: { findOne: jest.fn() } };
+  return { ...actual, User: { findOne: jest.fn(), findByPk: jest.fn(async () => ({ isActive: true, caseScope: null })) } };
 });
 
 const request = require('supertest');

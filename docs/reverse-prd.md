@@ -21,6 +21,8 @@ Each flow is its own pipeline of jobs. A scheduler (cron) or a person on the Pip
 
 The code has one login role: `super_admin` (`modules/auth/auth.js`, `ROLES = ['super_admin']`). Accounts come from the command `npm run user:create`. Nobody can sign up, and a forgotten password is reset by an administrator. A session lasts 8 hours. When the browser tab closes, the session ends.
 
+Each user can have a case scope (Users page, 2026-12-30): Email, API or both, and all policies or a list of policy ref numbers. Without one, the user sees every case. The scope limits the cases only, not the settings or the pipeline.
+
 The texts in the console and the emails name business roles that the code does not model as logins:
 
 | Business role | What the texts say this person does | Where it shows |

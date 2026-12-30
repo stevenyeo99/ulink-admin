@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useEnabledSources, type SourceView } from '../../hooks/useSource';
+import { useCaseSources, useEnabledSources, type SourceView } from '../../hooks/useSource';
 
 const TABS: { source: SourceView; label: string }[] = [
   { source: 'EMAIL', label: 'Email' },
@@ -8,9 +8,11 @@ const TABS: { source: SourceView; label: string }[] = [
 
 // Only the sources switched on (SYSTEM_4 E4-01); with just one, no tab bar. showAll: every source regardless
 // (STP settings — rules can be prepared for a source before it goes live). withAll: an "All" tab first, both flows
-// together (the work lists).
-export function SourceTabs<V extends SourceView>({ source, onChange, showAll = false, withAll = false }: { source: V; onChange: (source: V) => void; showAll?: boolean; withAll?: boolean }) {
-  const enabled = useEnabledSources();
+// together (the work lists). pipeline: the user's case scope does not count (the Pipeline page).
+export function SourceTabs<V extends SourceView>({ source, onChange, showAll = false, withAll = false, pipeline = false }: { source: V; onChange: (source: V) => void; showAll?: boolean; withAll?: boolean; pipeline?: boolean }) {
+  const switchedOn = useEnabledSources();
+  const seen = useCaseSources();
+  const enabled = pipeline ? switchedOn : seen;
   const flows = showAll ? TABS : TABS.filter((tab) => tab.source !== 'ALL' && enabled.includes(tab.source));
   if (flows.length < 2) return null;
   const tabs = (withAll ? [{ source: 'ALL' as SourceView, label: 'All' }, ...flows] : flows) as { source: V; label: string }[];

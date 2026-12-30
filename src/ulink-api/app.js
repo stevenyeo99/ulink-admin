@@ -38,6 +38,7 @@ const devApiClaimIntakeRouter = require('./routes/dev/apiClaimIntake');
 
 const authRouter = require('./routes/auth');
 const { requireAuth, requireRole } = require('./modules/auth/auth');
+const { loadCaseScope } = require('./modules/auth/caseScope');
 
 const app = express();
 
@@ -78,7 +79,7 @@ app.use('/api/jobs/api-review-pipeline', apiReviewPipelineRouter);
 app.use('/api/jobs/review-pipeline', reviewPipelineRouter);
 // Everything else needs a logged-in console user; admin-only actions check the role too.
 app.use('/api/users', requireAuth, requireRole('super_admin'), usersRouter);
-app.use('/api/cases', requireAuth, casesRouter);
+app.use('/api/cases', requireAuth, loadCaseScope, casesRouter);
 app.use('/api/stp-settings', requireAuth, stpSettingsRouter);
 // AI performance per prompt version (SYSTEM_4 D2) — supervisors.
 app.use('/api/llm-calls', requireAuth, requireRole('super_admin'), llmCallsRouter);

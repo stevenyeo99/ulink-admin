@@ -6,7 +6,7 @@ import { useCaseOverview } from '../hooks/useCases';
 import { useCaseStatuses } from '../hooks/useCaseStatuses';
 import { CompanySelect } from '../components/common/CompanySelect';
 import { SourceTabs } from '../components/common/SourceTabs';
-import { pickSource, useEnabledSources } from '../hooks/useSource';
+import { pickSource, useCaseSources } from '../hooks/useSource';
 import { PipelineHealth } from '../components/common/PipelineHealth';
 
 // Order of the cards: what needs people first, then what is moving, then outcomes.
@@ -20,7 +20,7 @@ const CARD_ORDER = ['needs_review', 'waiting_customer', 'in_progress', 'done', '
  */
 export function OverviewPage() {
   const [params, setParams] = useSearchParams();
-  const source = pickSource(params.get('source'), useEnabledSources());
+  const source = pickSource(params.get('source'), useCaseSources());
   // One company's numbers; kept in the URL, so one company's dashboard can be bookmarked, and on the other flow's tab.
   const company = params.get('company') ?? '';
   const view = (next: string, of: string) => setParams({ ...(next === 'API' ? { source: 'api' } : {}), ...(of ? { company: of } : {}) }, { replace: true });

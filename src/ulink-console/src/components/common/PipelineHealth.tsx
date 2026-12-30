@@ -18,7 +18,7 @@ export function PipelineHealth({ source }: { source: Source }) {
   const { data: settings } = useQuery({ queryKey: ['stp-settings'], queryFn: getStpSettings, staleTime: 60_000 });
   // The same query as the sidebar count (one request), API cases only.
   const { data: reviewed } = useReviewed();
-  const waitingApi = reviewed?.items.filter((i) => i.source === 'API').length ?? 0;
+  const waitingApi = reviewed?.waitingApi ?? 0;
   if (isLoading || !settings) return null;
   // The API review lane (SYSTEM_5): decided cases waiting, no round running, and none started for 15 minutes — is the
   // retry cron running?

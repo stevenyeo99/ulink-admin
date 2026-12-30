@@ -40,6 +40,11 @@ export function getCaseOverview(source?: Source, company?: string): Promise<Case
   return request<CaseOverview>(`/api/cases/overview${qs ? `?${qs}` : ''}`);
 }
 
+/** The flows this user may see (the Users page). */
+export function getMySources(): Promise<{ sources: Source[] }> {
+  return request('/api/cases/my-sources');
+}
+
 /** Every company that has a case (the company filter); AYAS = individual policies. */
 export function getCompanies(source?: Source): Promise<{ companies: string[] }> {
   return request(`/api/cases/companies${listQuery(source)}`);

@@ -8,6 +8,8 @@ module.exports = (sequelize, DataTypes) => {
       passwordHash: { type: DataTypes.TEXT, allowNull: false },
       role: { type: DataTypes.TEXT, allowNull: false },
       isActive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+      // Which cases the user sees (modules/auth/caseScope.js); null: every case.
+      caseScope: { type: DataTypes.JSONB, allowNull: true },
       lastLoginAt: { type: DataTypes.DATE, allowNull: true },
     },
     { tableName: 'ulink_users' }

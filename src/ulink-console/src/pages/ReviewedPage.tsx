@@ -10,7 +10,7 @@ import { SourceTag } from '../components/common/SourceTag';
 import { companyColumn } from '../components/cases/companyColumn';
 import { DataTable, type Column } from '../components/common/DataTable';
 import { Button } from '../components/common/Button';
-import { pickView, sourceOf, viewParam, useEnabledSources } from '../hooks/useSource';
+import { pickView, sourceOf, viewParam, useCaseSources } from '../hooks/useSource';
 import { isSuperAdmin } from '../lib/session';
 import type { ReviewedItem } from '../types/case';
 
@@ -29,7 +29,7 @@ export function ReviewedPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const source = pickView(params.get('source'), useEnabledSources());
+  const source = pickView(params.get('source'), useCaseSources());
   const { data, isLoading, isError } = useReviewed(sourceOf(source));
   // Cases leave the list by themselves: a page past the end shows the last one.
   const lastPage = Math.max(0, Math.ceil((data?.items.length ?? 0) / PAGE_SIZE) - 1);

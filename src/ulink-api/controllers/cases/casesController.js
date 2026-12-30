@@ -25,6 +25,7 @@ const { correctionsInfo } = require('./correctionsController');
 const { reasonLongEnough, REASON_TOO_SHORT } = require('../../modules/ai-feedback/corrections');
 const { claimView, activeClaims, endClaim } = require('../../modules/case-claim/claim');
 const { COMPANY_SQL, COMPANY_KEY_SQL, companyIs, POLICY_NAME_ATTRIBUTES, policyNames } = require('../../modules/shared/policyNames');
+const { inScope } = require('../../modules/auth/caseScope');
 const { workingDaysSince } = require('../../modules/shared/workingDays');
 const { getSettings, lastReadSettings } = require('../../modules/settings/settings');
 const { CaseClaim } = require('../../db/models');
@@ -113,14 +114,14 @@ async function getApprovals(req, res) {
   if (source && !CASE_SOURCES.includes(source)) {
     return res.status(400).json({ error: { message: `Unknown source filter: ${req.query.source}. Must be one of: ${CASE_SOURCES.join(', ')}`, status: 400 } });
   }
-  const where = {
+  const where = inScope(req, {
     [Op.or]: [
       { currentStatus: 'CLAIM_CREATED', isStp: { [Op.not]: true } },
       { currentStatus: 'API_CLAIM_REVISED' },
     ],
     ...(source ? { source } : {}),
     ...withSearch(searchOf(req)),
-  };
+  });
   const cases = await Case.findAll({ where, attributes: { include: POLICY_NAME_ATTRIBUTES }, order: [['updatedAt', 'ASC']], limit: QUEUE_SCAN_LIMIT });
   const fieldsOf = await assessmentFieldsLoader(cases);
   const items = cases.map((c) => {
@@ -176,7 +177,7 @@ async function getReviewQueue(req, res) {
   if (source && !CASE_SOURCES.includes(source)) {
     return res.status(400).json({ error: { message: `Unknown source filter: ${req.query.source}. Must be one of: ${CASE_SOURCES.join(', ')}`, status: 400 } });
   }
-  const { items, capped } = await reviewQueueItems(source, searchOf(req));
+  const { items, capped } = await reviewQueueItems(req, source, searchOf(req));
   const counts = Object.fromEntries(REASON_ORDER.map((r) => [r, items.filter((i) => i.reason === r).length]));
   res.json({ items, counts, total: items.length, capped });
 }
@@ -195,7 +196,7 @@ async function getNextCase(req, res) {
   const after = req.query.after ? String(req.query.after) : null;
   // ponytail: rebuilds the whole queue (as GET /review-queue does) for one id; stop at the first match once the
   // queue runs into hundreds of open cases.
-  const { items } = await reviewQueueItems(source);
+  const { items } = await reviewQueueItems(req, source);
   const at = items.findIndex((i) => i.id === after);
   const ordered = at >= 0 ? [...items.slice(at + 1), ...items.slice(0, at)] : items;
   const next = ordered.find((i) => !i.claim || i.claim.username === req.user.username);
@@ -205,9 +206,9 @@ async function getNextCase(req, res) {
 // The review queue, oldest first, each with its reason and who is reviewing it (modules/review-queue/queue.js).
 // q: only the cases the search finds. capped: more open cases than were looked at (their count, not the queue's —
 // which of them belong in the queue is only known from their assessment).
-async function reviewQueueItems(source, q = '') {
+async function reviewQueueItems(req, source, q = '') {
   // A case a person decided is being checked again (SYSTEM_5 review lane): not in the queue until it stops again.
-  const where = { currentStatus: QUEUE_CANDIDATE_STATUSES, reviewPendingAt: null, ...(source ? { source } : {}), ...withSearch(q) };
+  const where = inScope(req, { currentStatus: QUEUE_CANDIDATE_STATUSES, reviewPendingAt: null, ...(source ? { source } : {}), ...withSearch(q) });
   const cases = await Case.findAll({ where, attributes: { include: POLICY_NAME_ATTRIBUTES }, order: [['updatedAt', 'ASC']], limit: QUEUE_SCAN_LIMIT });
   const capped = cases.length === QUEUE_SCAN_LIMIT ? await capOf(where) : null;
 
@@ -243,7 +244,7 @@ async function getOverview(req, res) {
   if (source && !CASE_SOURCES.includes(source)) {
     return res.status(400).json({ error: { message: `Unknown source filter: ${req.query.source}. Must be one of: ${CASE_SOURCES.join(', ')}`, status: 400 } });
   }
-  const where = { ...(source ? { source } : {}), ...ofCompany(req) };
+  const where = inScope(req, { ...(source ? { source } : {}), ...ofCompany(req) });
 
   const rows = await Case.findAll({
     where,
@@ -282,7 +283,7 @@ async function getCompanies(req, res) {
     return res.status(400).json({ error: { message: `Unknown source filter: ${req.query.source}. Must be one of: ${CASE_SOURCES.join(', ')}`, status: 400 } });
   }
   const rows = await Case.findAll({
-    where: source ? { source } : {},
+    where: inScope(req, source ? { source } : {}),
     attributes: [[literal(`MODE() WITHIN GROUP (ORDER BY TRIM(${COMPANY_SQL}))`), 'company']], // its most common spelling
     group: [literal(COMPANY_KEY_SQL)],
     raw: true,
@@ -404,7 +405,7 @@ async function listCases(req, res) {
   if (q) where[Op.or] = searchConditions(q);
 
   const { rows, count } = await Case.findAndCountAll({
-    where,
+    where: inScope(req, where),
     attributes: ['id', 'currentStatus', 'source', 'tpaCaseNumber', 'recognizedType', 'documentCheckResult', 'memberVerifyResult', 'claimNo', 'createdAt', 'updatedAt', ...POLICY_NAME_ATTRIBUTES],
     order: [[SORTABLE[sortBy], direction], ['id', 'ASC']],
     limit,

@@ -640,6 +640,8 @@ export interface ReviewedItem extends PolicyNames {
 
 export interface ReviewedResponse {
   items: ReviewedItem[];
+  /** API cases waiting for the review lane, whoever sees them (the lane's health). */
+  waitingApi: number;
   total: number;
   highlighted: number;
   /** When the review lane last ran (null: never). */

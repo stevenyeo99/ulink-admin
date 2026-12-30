@@ -7,9 +7,14 @@ const { requestInformation, markRequestDone, getEmailDraft } = require('../contr
 const { requireNotHeldByOther } = require('../modules/case-claim/claim');
 const { choosePreparation, searchDiagnosis } = require('../controllers/cases/preparationController');
 const { chooseBenefit } = require('../controllers/cases/benefitController');
+const { caseInScope } = require('../modules/auth/caseScope');
 const { getReviewed, runReviewed } = require('../controllers/cases/reviewedController');
 
 const router = express.Router();
+
+// One case's addresses: only a case of the user's scope, for every route below.
+router.param('id', caseInScope);
+router.param('caseId', caseInScope);
 
 /**
  * @openapi
@@ -98,6 +103,8 @@ router.get('/statuses', getCaseStatuses);
  */
 router.get('/overview', getOverview);
 router.get('/companies', getCompanies);
+// The flows this user sees, for the console's Email / API tabs.
+router.get('/my-sources', (req, res) => res.json({ sources: req.caseSources }));
 
 /**
  * @openapi

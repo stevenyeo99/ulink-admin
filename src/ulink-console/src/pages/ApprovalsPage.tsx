@@ -2,7 +2,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApprovals } from '../hooks/useCases';
 import { SourceTag } from '../components/common/SourceTag';
 import { SourceTabs } from '../components/common/SourceTabs';
-import { pickView, sourceOf, viewParam, useEnabledSources } from '../hooks/useSource';
+import { pickView, sourceOf, viewParam, useCaseSources } from '../hooks/useSource';
 import { companyColumn } from '../components/cases/companyColumn';
 import { DataTable, type Column } from '../components/common/DataTable';
 import { WaitingCell } from '../components/common/WaitingCell';
@@ -20,7 +20,7 @@ const EMPTY: ApprovalItem[] = [];
 export function ApprovalsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const source = pickView(params.get('source'), useEnabledSources());
+  const source = pickView(params.get('source'), useCaseSources());
   const page = Math.max(0, Number(params.get('page')) || 0);
   const q = params.get('q') ?? '';
   const { data, isLoading, isFetching, isError } = useApprovals(sourceOf(source), q);

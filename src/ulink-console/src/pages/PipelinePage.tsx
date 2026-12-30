@@ -24,7 +24,7 @@ function PipelineView({ source, onSourceChange }: { source: Source; onSourceChan
     <div className="relative flex flex-1 flex-col overflow-hidden">
       <PipelineCompletionAlert run={run} />
       <div className="flex flex-wrap items-center justify-between gap-2 pl-6">
-        <SourceTabs source={source} onChange={onSourceChange} />
+        <SourceTabs source={source} onChange={onSourceChange} pipeline />
         <PipelineToolbar run={run} isRunning={isRunning} skipReason={skipReason} isRateLimited={isRateLimited} onRun={trigger} />
       </div>
       <main className="relative flex-1">

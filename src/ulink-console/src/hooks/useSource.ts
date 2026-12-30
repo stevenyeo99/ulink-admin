@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
+import { getMySources } from '../api/casesApi';
 import { getStpSettings } from '../api/stpSettingsApi';
 import type { Source } from '../types/pipeline';
 
@@ -14,6 +15,14 @@ export function useEnabledSources(): Source[] {
   if (!data) return ALL_SOURCES;
   const on = ALL_SOURCES.filter((s) => (s === 'EMAIL' ? data.switches.emailCasesEnabled : data.switches.apiCasesEnabled));
   return on.length ? on : ALL_SOURCES;
+}
+
+/** The sources of the case pages: those switched on that this user sees (Users page). */
+export function useCaseSources(): Source[] {
+  const on = useEnabledSources();
+  const { data } = useQuery({ queryKey: ['my-sources'], queryFn: getMySources, staleTime: 60_000 });
+  const seen = on.filter((s) => !data || data.sources.includes(s));
+  return seen.length ? seen : on;
 }
 
 // The source a page shows: the one in the URL (?source=api) when it is switched on, else the first one that is.

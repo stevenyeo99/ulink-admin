@@ -8,7 +8,7 @@ import { caseColumns } from '../components/cases/caseColumns';
 import { Button } from '../components/common/Button';
 import { CompanySelect } from '../components/common/CompanySelect';
 import { SourceTabs } from '../components/common/SourceTabs';
-import { pickView, sourceOf, viewParam, useEnabledSources } from '../hooks/useSource';
+import { pickView, sourceOf, viewParam, useCaseSources } from '../hooks/useSource';
 import { DataTable, type SortState } from '../components/common/DataTable';
 import type { CaseListQuery, CaseSummary } from '../types/case';
 
@@ -25,7 +25,7 @@ export function CasesPage() {
   const [params, setParams] = useSearchParams();
   const { data: catalog, info } = useCaseStatuses();
 
-  const source = pickView(params.get('source'), useEnabledSources());
+  const source = pickView(params.get('source'), useCaseSources());
   const group = params.get('group') ?? '';
   const moduleId = params.get('module') ?? '';
   const q = params.get('q') ?? '';

@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useReviewQueue } from '../hooks/useCases';
 import { reviewColumns } from '../components/cases/reviewColumns';
 import { SourceTabs } from '../components/common/SourceTabs';
-import { pickView, sourceOf, viewParam, useEnabledSources } from '../hooks/useSource';
+import { pickView, sourceOf, viewParam, useCaseSources } from '../hooks/useSource';
 import { DataTable } from '../components/common/DataTable';
 import type { ReviewQueueItem } from '../types/case';
 import { getSession } from '../lib/session';
@@ -20,7 +20,7 @@ const EMPTY: ReviewQueueItem[] = [];
 export function ReviewQueuePage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const source = pickView(params.get('source'), useEnabledSources());
+  const source = pickView(params.get('source'), useCaseSources());
   const reason = params.get('reason') ?? '';
   const q = params.get('q') ?? '';
   const page = Math.max(0, Number(params.get('page')) || 0);
