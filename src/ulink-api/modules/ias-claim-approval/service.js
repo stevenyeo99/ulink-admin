@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const { sequelize, Case, CaseEvent } = require('../../db/models');
+const config = require('../../config');
 const { getClaimStatus } = require('../ias-claim-stp/iasClaimStatusClient');
 const { buildFromDatetime, findReadyReport, downloadAndStore } = require('../ias-claim-stp/service');
 const { statusAmounts } = require('../shared/iasAmounts');
@@ -12,10 +13,21 @@ const { queueDedupedTask } = require('../shared/emailTaskQueue');
 // zero; a full rejection is PAY_AMT 0. It downloads the CSR and emails it to the customer (CSR_REPORT), a full rejection
 // too (owner, 2026-12-21). IAS also emails it, so the customer can get it twice: ULINK asked for its own email.
 // The settlement row counts only 5 minutes after IAS made it (owner, 2026-12-21), so a JD3 correction is read first.
+// Only cases created from CLAIM_APPROVAL_CREATED_FROM on (owner, 2026-12-30): customers of older claims get no late CSR.
 // Not ready yet: the case waits for the next run. Technical failure (IAS error): the case stays, retried next run.
 
 const BLOCK_NAME = 'ias-claim-approval';
 const BUFFER_MS = 5 * 60 * 1000;
+
+// The createdAt condition of both approval jobs. Throws when the start date is missing or not an ISO time with its zone:
+// new Date() alone reads 05/01/2027 as 1 May.
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+function createdFromFilter() {
+  const value = config.claimApproval.createdFrom;
+  const from = new Date(ISO_WITH_ZONE.test(value) ? value : NaN);
+  if (Number.isNaN(from.getTime())) throw new Error('CLAIM_APPROVAL_CREATED_FROM is missing or not a date with a time zone, for example 2027-01-05T00:00:00+07:00');
+  return { [Op.gte]: from };
+}
 
 // The settlement row's CRT_DATETIME ("01162026_14:06") as a Date, in the server's local time: the server runs in the
 // same time zone as IAS (owner, 2026-12-21; docs/deployment, server time zone). Null when IAS sends another shape, and
@@ -67,7 +79,7 @@ async function persistApproval(caseRecord, approval) {
 // JD3 queue grows past what one run can ask in time (a plain limit would starve the newest claims).
 async function run() {
   const cases = await Case.findAll({
-    where: { currentStatus: 'CLAIM_CREATED', isStp: { [Op.not]: true } },
+    where: { currentStatus: 'CLAIM_CREATED', isStp: { [Op.not]: true }, createdAt: createdFromFilter() },
     order: [['createdAt', 'ASC']],
   });
 
@@ -88,4 +100,4 @@ async function run() {
   return summary;
 }
 
-module.exports = { run, checkApproval, amountsText };
+module.exports = { run, checkApproval, amountsText, createdFromFilter };

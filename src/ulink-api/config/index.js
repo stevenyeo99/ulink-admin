@@ -166,6 +166,12 @@ module.exports = {
     batchLimit: parseInt(process.env.CSR_UPLOAD_BATCH_LIMIT, 10) || 20,
   },
 
+  claimApproval: {
+    // ias-claim-approval takes only cases created from this time on (ISO, with the time zone), so its first run does
+    // not email the CSR of old claims. No default: the job fails without it and sends nothing.
+    createdFrom: process.env.CLAIM_APPROVAL_CREATED_FROM || null,
+  },
+
   ias: {
     baseUrl: process.env.IAS_URL,
     getMemberInfoApi: process.env.GET_MEMBER_INFO_API,

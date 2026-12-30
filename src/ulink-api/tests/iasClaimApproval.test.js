@@ -5,6 +5,7 @@ jest.mock('../db/models', () => ({
   sequelize: { transaction: (fn) => fn('tx') },
   Case: { findAll: jest.fn(), update: jest.fn() },
   CaseEvent: { create: jest.fn() },
+  ApiCaseStep: {},
 }));
 jest.mock('../modules/ias-claim-stp/iasClaimStatusClient', () => ({ getClaimStatus: jest.fn(), downloadFile: jest.fn() }));
 // The CSR download (ias-claim-stp's downloadAndStore) and the email-flow task queue.
@@ -14,10 +15,12 @@ jest.mock('../modules/ias-claim-stp/service', () => ({
 }));
 jest.mock('../modules/shared/emailTaskQueue', () => ({ queueDedupedTask: jest.fn() }));
 
+const { Op } = require('sequelize');
+const config = require('../config');
 const { Case, CaseEvent } = require('../db/models');
 const { getClaimStatus } = require('../modules/ias-claim-stp/iasClaimStatusClient');
 const approval = require('../modules/ias-claim-approval/service');
-const { job: apiJob } = require('../modules/api-claim-approval/service');
+const { job: apiJob, run: runApi } = require('../modules/api-claim-approval/service');
 const { downloadAndStore } = require('../modules/ias-claim-stp/service');
 const { queueDedupedTask } = require('../modules/shared/emailTaskQueue');
 
@@ -29,6 +32,29 @@ const emailCase = { id: 'case-1', claimNo: 'CL-1', currentStatus: 'CLAIM_CREATED
 beforeEach(() => {
   jest.clearAllMocks();
   Case.update.mockResolvedValue([1]);
+  config.claimApproval.createdFrom = '2026-12-01T00:00:00+07:00';
+});
+
+// Owner, 2026-12-30: old waiting claims get no late CSR email.
+describe('the start date', () => {
+  it('email and API: only cases created from it on', async () => {
+    Case.findAll.mockResolvedValue([]);
+    await approval.run();
+    await runApi();
+    const [email, api] = Case.findAll.mock.calls.map(([query]) => query.where);
+    const createdAt = { [Op.gte]: new Date('2026-11-30T17:00:00Z') };
+    expect(email.createdAt).toEqual(createdAt);
+    expect(api).toMatchObject({ source: 'API', currentStatus: 'API_CLAIM_REVISED' });
+    expect(api.createdAt).toEqual(createdAt);
+  });
+
+  it.each([null, '', 'soon', '1', '05/01/2027', '2027-01-05T00:00:00', '2027-13-05T00:00:00+07:00'])('missing or not a date (%p): both jobs fail and touch nothing', async (value) => {
+    config.claimApproval.createdFrom = value;
+    await expect(approval.run()).rejects.toThrow('CLAIM_APPROVAL_CREATED_FROM');
+    await expect((async () => runApi())()).rejects.toThrow('CLAIM_APPROVAL_CREATED_FROM');
+    expect(Case.findAll).not.toHaveBeenCalled();
+    expect(getClaimStatus).not.toHaveBeenCalled();
+  });
 });
 
 it('asks IAS from the day the case was created, not today', async () => {

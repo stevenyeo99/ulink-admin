@@ -13,6 +13,9 @@ Cron runs the two ulink-api pipelines and their two review lanes on a schedule. 
 
 The claim approval job is not part of a pipeline. It asks IAS whether JD3 approved each waiting non-STP claim, and
 saves the paid and rejected amounts (`PAY_AMT`, `REJ_AMT`). It makes one IAS call for each waiting claim.
+It also downloads the CSR and queues the customer email. It takes only cases created on or after
+`CLAIM_APPROVAL_CREATED_FROM` in the `.env`. Set this value to the release time before you add the line. Without the
+value, the job fails and sends nothing.
 
 The review lanes (SYSTEM_5, `docs/imp/CR/SYSTEM_5/PRD/REVIEW_LANE_PRD.md`) process the cases a person decided. A
 person's save already starts its lane. The cron is the retry: it picks up a case whose run failed or was skipped. A

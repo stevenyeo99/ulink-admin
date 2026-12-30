@@ -8,6 +8,7 @@ const { OVERRIDE_AREAS } = require('../case-override/override');
  * Runs one API case job over every case waiting at its input status. A job is a plain object:
  *
  *   { name, inputStatus, inputs: ['earlier-job', ...], optionalInputs: [...], batchLimit,
+ *     (where: extra conditions on the cases, optional)
  *     (inputStatus: one or several; optionalInputs: jobs that may not have run for the case yet)
  *     process({ caseRecord, input }) -> { output, nextStatus, message, save? } | { wait: true, output } }
  *     (save(transaction): rows of the job's own, written with the status move — api-reply-intake's upload)
@@ -76,7 +77,7 @@ async function runApiJob(job, { lane = 'new', first = [] } = {}) {
   const review = lane === 'review';
   const ids = first.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   const cases = await Case.findAll({
-    where: { source: 'API', currentStatus: job.inputStatus, reviewPendingAt: review ? { [Op.ne]: null } : null },
+    where: { ...job.where, source: 'API', currentStatus: job.inputStatus, reviewPendingAt: review ? { [Op.ne]: null } : null },
     limit: job.batchLimit,
     // Oldest untouched first, so cases re-checked every run (a waiting status among several
     // inputStatus values) can't starve new ones.

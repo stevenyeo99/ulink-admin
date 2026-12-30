@@ -1037,8 +1037,9 @@ router.use('/api-claim-stp', createJobRouter('api-claim-stp', apiClaimStpService
  *       Not part of the pipelines: crontab calls it. For each non-STP claim waiting for JD3 (email CLAIM_CREATED,
  *       API API_CLAIM_REVISED), asks IAS claim status. Once the claim has its settlement row (CL_STATUS_FC with a
  *       CSR file), saves PAY_AMT / REJ_AMT on the case (payAmt, rejAmt) and moves it to CLAIM_APPROVED /
- *       API_CLAIM_APPROVED. A rejection is REJ_AMT above zero. No CSR download and no customer email. Not approved
- *       yet is a normal wait; an IAS error leaves the case for the next run.
+ *       API_CLAIM_APPROVED. A rejection is REJ_AMT above zero. It downloads the CSR and queues the customer email
+ *       (CSR_REPORT), sent by the next pipeline run. Only cases created from CLAIM_APPROVAL_CREATED_FROM on; without
+ *       that setting the job fails. Not approved yet is a normal wait; an IAS error leaves the case for the next run.
  *     responses:
  *       200:
  *         description: Started, or skipped because a prior run is still in progress

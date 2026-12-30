@@ -1,6 +1,6 @@
 const { Case } = require('../../db/models');
 const { runApiJob } = require('../api-pipeline/runApiJob');
-const { checkApproval, amountsText } = require('../ias-claim-approval/service');
+const { checkApproval, amountsText, createdFromFilter } = require('../ias-claim-approval/service');
 const { downloadAndStore } = require('../ias-claim-stp/service');
 
 // api-claim-approval: the API flow's ias-claim-approval. A non-STP API claim waits at API_CLAIM_REVISED until JD3
@@ -39,4 +39,4 @@ const job = {
   process: processCase,
 };
 
-module.exports = { run: () => runApiJob(job), job };
+module.exports = { run: () => runApiJob({ ...job, where: { createdAt: createdFromFilter() } }), job };
