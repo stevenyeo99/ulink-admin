@@ -24,6 +24,7 @@ const { uploadDocuments, UploadRefused } = require('../../modules/case-upload/up
 const { correctionsInfo } = require('./correctionsController');
 const { reasonLongEnough, REASON_TOO_SHORT } = require('../../modules/ai-feedback/corrections');
 const { claimView, activeClaims, endClaim } = require('../../modules/case-claim/claim');
+const { COMPANY_SQL, POLICY_NAME_ATTRIBUTES, policyNames } = require('../../modules/shared/policyNames');
 const { workingDaysSince } = require('../../modules/shared/workingDays');
 const { getSettings, lastReadSettings } = require('../../modules/settings/settings');
 const { CaseClaim } = require('../../db/models');
@@ -96,6 +97,7 @@ const listRow = (c) => ({
   claimNo: c.claimNo,
   tpaCaseNumber: c.tpaCaseNumber,
   recognizedType: c.recognizedType,
+  ...policyNames(c),
   createdAt: c.createdAt,
   updatedAt: c.updatedAt,
 });
@@ -119,7 +121,7 @@ async function getApprovals(req, res) {
     ...(source ? { source } : {}),
     ...withSearch(searchOf(req)),
   };
-  const cases = await Case.findAll({ where, order: [['updatedAt', 'ASC']], limit: QUEUE_SCAN_LIMIT });
+  const cases = await Case.findAll({ where, attributes: { include: POLICY_NAME_ATTRIBUTES }, order: [['updatedAt', 'ASC']], limit: QUEUE_SCAN_LIMIT });
   const fieldsOf = await assessmentFieldsLoader(cases);
   const items = cases.map((c) => {
     const { reviewPoints } = buildAssessmentSummary(fieldsOf(c));
@@ -130,8 +132,8 @@ async function getApprovals(req, res) {
   res.json({ items, total: items.length, capped: cases.length === QUEUE_SCAN_LIMIT ? await capOf(where) : null });
 }
 
-// ?q= — free-text search over the identifiers people have in hand: claim no., TPA case number, case id, and the
-// claimant name and NRC / passport the AI read — on the case row for email cases, in the recognition step for API
+// ?q= — free-text search over the identifiers people have in hand: claim no., TPA case number, case id, the company
+// name the list shows (modules/shared/policyNames.js), and the claimant name and NRC / passport the AI read — on the case row for email cases, in the recognition step for API
 // cases (modules/api-pipeline/caseView.js). One rule for the Cases page, the Review queue and Approvals: any of
 // these conditions (Op.or).
 function searchConditions(q) {
@@ -145,6 +147,7 @@ function searchConditions(q) {
     ...claimant(`"Case"."extracted_fields"`).map((path) => sqlWhere(literal(path), { [Op.iLike]: like })),
     literal(`EXISTS (SELECT 1 FROM ulink_api_case_steps s WHERE s.case_id = "Case"."id" AND s.job = 'api-claim-recognition'`
       + ` AND (${claimant(`s.output->'extractedFields'`).map((path) => `${path} ILIKE ${quoted}`).join(' OR ')}))`),
+    literal(`${COMPANY_SQL} ILIKE ${quoted}`),
   ];
 }
 const searchOf = (req) => (req.query.q ? String(req.query.q).trim() : '');
@@ -205,7 +208,7 @@ async function getNextCase(req, res) {
 async function reviewQueueItems(source, q = '') {
   // A case a person decided is being checked again (SYSTEM_5 review lane): not in the queue until it stops again.
   const where = { currentStatus: QUEUE_CANDIDATE_STATUSES, reviewPendingAt: null, ...(source ? { source } : {}), ...withSearch(q) };
-  const cases = await Case.findAll({ where, order: [['updatedAt', 'ASC']], limit: QUEUE_SCAN_LIMIT });
+  const cases = await Case.findAll({ where, attributes: { include: POLICY_NAME_ATTRIBUTES }, order: [['updatedAt', 'ASC']], limit: QUEUE_SCAN_LIMIT });
   const capped = cases.length === QUEUE_SCAN_LIMIT ? await capOf(where) : null;
 
   const fieldsOf = await assessmentFieldsLoader(cases);
@@ -377,7 +380,7 @@ async function listCases(req, res) {
 
   const { rows, count } = await Case.findAndCountAll({
     where,
-    attributes: ['id', 'currentStatus', 'source', 'tpaCaseNumber', 'recognizedType', 'documentCheckResult', 'memberVerifyResult', 'claimNo', 'createdAt', 'updatedAt'],
+    attributes: ['id', 'currentStatus', 'source', 'tpaCaseNumber', 'recognizedType', 'documentCheckResult', 'memberVerifyResult', 'claimNo', 'createdAt', 'updatedAt', ...POLICY_NAME_ATTRIBUTES],
     order: [[SORTABLE[sortBy], direction], ['id', 'ASC']],
     limit,
     offset,
@@ -390,6 +393,7 @@ async function listCases(req, res) {
     claimNo: row.claimNo,
     tpaCaseNumber: row.tpaCaseNumber,
     recognizedType: row.recognizedType,
+    ...policyNames(row),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     summary: isStuck(row) ? 'Stuck: no progress since the last update. Check the pipeline, or reset the case.' : summarize(row),

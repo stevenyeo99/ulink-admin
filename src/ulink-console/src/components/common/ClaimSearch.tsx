@@ -7,7 +7,7 @@ const WAIT_MS = 300;
 
 /**
  * Search box for the waiting lists (review queue, approvals): searched on the server, like the Cases page — claim no.,
- * TPA case no., case id, the claimant's name and NRC / passport — so every waiting case can be found, not only the
+ * TPA case no., case id, the company, the claimant's name and NRC / passport — so every waiting case can be found, not only the
  * ones loaded.
  */
 export function ClaimSearch({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -24,13 +24,13 @@ export function ClaimSearch({ value, onChange }: { value: string; onChange: (val
 
   return (
     <label className="relative block w-full max-w-sm">
-      <span className="sr-only">Search by claim no., TPA case no., name or NRC</span>
+      <span className="sr-only">Search by claim no., TPA case no., company, name or NRC</span>
       <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
       <input
         type="search"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="Search claim no., TPA case no., name or NRC"
+        placeholder="Search claim no., case no., company, name or NRC"
         className="w-full rounded-full border border-slate-900/10 bg-white/80 py-2 pl-9 pr-4 text-sm text-slate-800 placeholder:text-slate-400 focus:border-ulink-teal focus:outline-none focus:ring-2 focus:ring-ulink-teal/30"
       />
     </label>

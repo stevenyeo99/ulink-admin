@@ -1,3 +1,4 @@
+import { companyColumn } from './companyColumn';
 import { CaseStatusPill } from './CaseStatusPill';
 import type { Column } from '../common/DataTable';
 import { relativeTime } from '../../lib/relativeTime';
@@ -21,6 +22,7 @@ export function caseColumns(source: SourceView, stepLabel: (status: string) => s
         </>
       ),
     },
+    companyColumn,
     { key: 'module', header: 'Step', render: (c) => <span className="text-slate-600">{stepLabel(c.currentStatus)}</span> },
     { key: 'summary', header: 'Detail', className: 'max-w-xs', render: (c) => <span className="text-slate-500">{c.summary ?? '—'}</span> },
     { key: 'created', header: 'Received', sortKey: 'createdAt', render: (c) => <span className="text-slate-500">{relativeTime(c.createdAt)}</span> },

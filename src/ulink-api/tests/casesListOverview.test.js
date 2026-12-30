@@ -34,7 +34,7 @@ it('turns group and module into the status codes they share', async () => {
 it('searches claim no., TPA case number, case id, claimant name and NRC, escaping LIKE wildcards', async () => {
   await call(listCases, { q: ' 50%_x ' });
   const or = lastQuery().where[Op.or];
-  expect(or).toHaveLength(6);
+  expect(or).toHaveLength(7);
   expect(or[0]).toEqual({ claimNo: { [Op.iLike]: '%50\\%\\_x%' } });
   expect(or[4].attribute.val).toContain('claimant_nrc_passport');
 });
@@ -44,6 +44,15 @@ it('finds API cases by the claimant name and NRC in their recognition step, quot
   const exists = lastQuery().where[Op.or][5].val;
   expect(exists).toContain("s.job = 'api-claim-recognition'");
   expect(exists).toContain("s.output->'extractedFields'->'claimant'->>'claimant_nrc_passport' ILIKE '%O''Neil%'");
+});
+
+it('searches the company name the list shows, and returns it with the claimant', async () => {
+  const names = { company: 'AYAS', claimant: 'Aye Aye' };
+  Case.findAndCountAll.mockResolvedValueOnce({ rows: [{ id: 'a', currentStatus: 'API_INCOMPLETE', source: 'API', dataValues: names }], count: 1 });
+  const { body } = await call(listCases, { q: 'AYAS' });
+  expect(body.cases[0]).toMatchObject(names);
+  const shown = lastQuery().attributes.find((a) => a[1] === 'company')[0].val;
+  expect(lastQuery().where[Op.or][6].val).toBe(`${shown} ILIKE '%AYAS%'`);
 });
 
 it('sorts by an allowed column only, newest first by default', async () => {
@@ -141,13 +150,13 @@ it('the review queue and approvals search every waiting case on the server, and 
   await call(getReviewQueue, { q: 'Aung' });
   const queueWhere = Case.findAll.mock.calls.at(-1)[0].where;
   expect(queueWhere.reviewPendingAt).toBeNull();
-  expect(queueWhere[Op.and][0][Op.or]).toHaveLength(6);
+  expect(queueWhere[Op.and][0][Op.or]).toHaveLength(7);
   expect(queueWhere[Op.and][0][Op.or][0]).toEqual({ claimNo: { [Op.iLike]: '%Aung%' } });
 
   await call(getApprovals, { q: 'Aung' });
   const approvalsWhere = Case.findAll.mock.calls.at(-1)[0].where;
   expect(approvalsWhere[Op.or]).toHaveLength(2); // the approvals filter itself is unchanged
-  expect(approvalsWhere[Op.and][0][Op.or]).toHaveLength(6);
+  expect(approvalsWhere[Op.and][0][Op.or]).toHaveLength(7);
 
   // No search: no extra condition; all loaded, so nothing to say.
   const { body } = await call(getApprovals, {});

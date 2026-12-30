@@ -3,7 +3,13 @@
 
 import type { Source } from './pipeline';
 
-export interface CaseSummary {
+// The names on every case list (ulink-api modules/shared/policyNames.js): company is AYAS for an individual policy.
+export interface PolicyNames {
+  company: string | null;
+  claimant: string | null;
+}
+
+export interface CaseSummary extends PolicyNames {
   id: string;
   currentStatus: string;
   source: Source;
@@ -555,7 +561,7 @@ export interface CaseStatusCatalog {
 }
 
 // GET /api/cases/review-queue — cases a person should look at (ulink-api modules/review-queue/queue.js).
-export interface ReviewQueueItem {
+export interface ReviewQueueItem extends PolicyNames {
   id: string;
   source: Source;
   currentStatus: string;
@@ -590,7 +596,7 @@ export interface ReviewQueueResponse {
 }
 
 // GET /api/cases/approvals — non-STP claims waiting for JD3 to approve in IAS.
-export interface ApprovalItem {
+export interface ApprovalItem extends PolicyNames {
   id: string;
   source: Source;
   currentStatus: string;
@@ -614,14 +620,13 @@ export interface ApprovalsResponse {
 
 // The Reviewed page (SYSTEM_5 review lane, ulink-api controllers/cases/reviewedController.js): a case a person decided
 // that the review lane is checking again.
-export interface ReviewedItem {
+export interface ReviewedItem extends PolicyNames {
   id: string;
   source: 'EMAIL' | 'API';
   currentStatus: string;
   statusLabel: string;
   claimNo: string | null;
   tpaCaseNumber: string | null;
-  claimant: string | null;
   decidedAt: string;
   decidedBy: string | null;
   /** The decision's case history line, e.g. "Checked again from the document check by …". */

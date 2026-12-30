@@ -1,4 +1,5 @@
 import clsx from 'clsx';
+import { companyColumn } from './companyColumn';
 import { CaseStatusPill } from './CaseStatusPill';
 import type { Column } from '../common/DataTable';
 import { WaitingCell } from '../common/WaitingCell';
@@ -52,6 +53,7 @@ export function reviewColumns(source: SourceView): Column<ReviewQueueItem>[] {
         </>
       ),
     },
+    companyColumn,
     { key: 'status', header: 'Status', render: (i) => <CaseStatusPill status={i.currentStatus} /> },
     { key: 'waiting', header: 'Last change', render: (i) => <WaitingCell updatedAt={i.updatedAt} overdue={i.overdue} waitingWorkingDays={i.waitingWorkingDays} /> },
   ];

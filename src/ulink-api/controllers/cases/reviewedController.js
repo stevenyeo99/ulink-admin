@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const { Case, CaseEvent, ApiCaseStep, JobLock, PipelineRun } = require('../../db/models');
 const { CASE_STATUSES } = require('../../modules/case-status/catalog');
+const { POLICY_NAME_ATTRIBUTES, policyNames } = require('../../modules/shared/policyNames');
 const logger = require('../../utils/logger');
 
 const reviewLane = () => require('../../modules/review-lane/lane'); // at call time: the lane loads every job module
@@ -18,17 +19,15 @@ async function getReviewed(req, res) {
   const source = ['EMAIL', 'API'].includes(req.query.source) ? req.query.source : null;
   const cases = await Case.findAll({
     where: { reviewPendingAt: { [Op.ne]: null }, ...(source ? { source } : {}) },
-    attributes: ['id', 'source', 'currentStatus', 'claimNo', 'tpaCaseNumber', 'reviewPendingAt', 'reviewPendingBy', 'extractedFields'],
+    attributes: ['id', 'source', 'currentStatus', 'claimNo', 'tpaCaseNumber', 'reviewPendingAt', 'reviewPendingBy', ...POLICY_NAME_ATTRIBUTES],
     order: [['reviewPendingAt', 'ASC']],
   });
   const ids = cases.map((c) => c.id);
   const since = cases.length ? new Date(Math.min(...cases.map((c) => new Date(c.reviewPendingAt).getTime())) - 5000) : new Date();
   const { REVIEW_JOBS, PIPELINE, LANES, STALE_MS } = reviewLane();
-  const [events, steps, readings, lastRound, apiLock, emailLock] = await Promise.all([
+  const [events, steps, lastRound, apiLock, emailLock] = await Promise.all([
     ids.length ? CaseEvent.findAll({ where: { caseId: ids, reasonCode: DECISIONS, createdAt: { [Op.gte]: since } }, order: [['createdAt', 'DESC']] }) : [],
     ids.length ? ApiCaseStep.findAll({ where: { caseId: ids, job: REVIEW_JOBS, updatedAt: { [Op.gte]: since } }, order: [['updatedAt', 'DESC']] }) : [],
-    // The claimant of an API case is on its latest reading (a correction adds a new one).
-    ids.length ? ApiCaseStep.findAll({ where: { caseId: ids, job: 'api-claim-recognition', status: 'DONE' }, attributes: ['caseId', 'output', 'createdAt'], order: [['createdAt', 'DESC']] }) : [],
     PipelineRun.findOne({ where: { pipeline: PIPELINE }, order: [['startedAt', 'DESC']] }),
     JobLock.findByPk(LANES.API.lock),
     JobLock.findByPk(LANES.EMAIL.lock),
@@ -46,7 +45,7 @@ async function getReviewed(req, res) {
     const waitingMinutes = Math.floor((now - at) / 60000);
     return {
       id: c.id, source: c.source, currentStatus: c.currentStatus, claimNo: c.claimNo, tpaCaseNumber: c.tpaCaseNumber,
-      claimant: (c.source === 'API' ? readings.find((r) => r.caseId === c.id)?.output?.extractedFields : c.extractedFields)?.claimant?.claimant_name ?? null,
+      ...policyNames(c),
       statusLabel: CASE_STATUSES[c.currentStatus]?.label ?? c.currentStatus,
       decidedAt: c.reviewPendingAt, decidedBy: c.reviewPendingBy, decision: decision?.message ?? null,
       waitingMinutes, highlighted: waitingMinutes >= HIGHLIGHT_MINUTES,

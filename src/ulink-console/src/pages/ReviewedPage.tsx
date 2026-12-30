@@ -7,6 +7,7 @@ import { useReviewed } from '../hooks/useCases';
 import { runReviewed } from '../api/casesApi';
 import { SourceTabs } from '../components/common/SourceTabs';
 import { SourceTag } from '../components/common/SourceTag';
+import { companyColumn } from '../components/cases/companyColumn';
 import { DataTable, type Column } from '../components/common/DataTable';
 import { Button } from '../components/common/Button';
 import { pickView, sourceOf, viewParam, useEnabledSources } from '../hooks/useSource';
@@ -82,13 +83,11 @@ export function ReviewedPage() {
       render: (i) => (
         <div className="flex items-center gap-2">
           {source === 'ALL' && <SourceTag source={i.source} />}
-          <div>
-            <span className="font-medium text-slate-800">{i.claimNo ?? i.tpaCaseNumber ?? '—'}</span>
-            {i.claimant && <p className="text-xs text-slate-500">{i.claimant}</p>}
-          </div>
+          <span className="font-medium text-slate-800">{i.claimNo ?? i.tpaCaseNumber ?? '—'}</span>
         </div>
       ),
     },
+    companyColumn,
     {
       key: 'decision',
       header: 'Decision',
