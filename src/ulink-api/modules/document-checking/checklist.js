@@ -631,7 +631,7 @@ function evaluateMandatoryFieldFlags(fields) {
 //
 // One exception (users, 2026-11-10; labFollowUp.js): a lab / imaging voucher inside the doctor's own follow-up period
 // is not a mismatch, and neither is a claim date that is the date of such a voucher (the customer wrote the day of the
-// test on the claim form).
+// test on the claim form). Another doctor's note dated on the claim or voucher date is that visit's record (doctorNotesOn).
 function checkTreatmentDateConsistency(fields, verdicts = followUpVerdicts(fields)) {
   const flags = [];
   const claimDate = fields.claim?.accident_date || fields.claim?.appointment_date;
@@ -640,7 +640,7 @@ function checkTreatmentDateConsistency(fields, verdicts = followUpVerdicts(field
   const items = fields.invoices?.items || [];
 
   if (claimDate != null && medicalRecordDate != null && claimDate !== medicalRecordDate
-    && !items.some((item, index) => explained[index] && item.date === claimDate)) {
+    && !items.some((item, index) => explained[index] && item.date === claimDate) && !claimVisitNotes(fields).length) {
     flags.push({ code: 'TREATMENT_DATE_INCONSISTENT', claimDate, medicalRecordDate });
   }
 
@@ -812,20 +812,38 @@ const isFollowUpVoucher = (item, medicalRecordDate) => ['lab', 'pharmacy'].inclu
 const withNote = (agreement, extra) => (agreement && extra ? { ...agreement, note: `${agreement.note} ${extra}` } : agreement);
 
 // A claim with two visits (UAT AYA-CL-26041363: notes on 24 and 26 Sep, a consultation voucher on each): the medical
-// record is one note, but a voucher dated on another doctor's note the AI was sure of is that visit's voucher. Only a
+// record is one note, but a voucher or claim date on another doctor's note the AI was sure of is that visit's. Only a
 // note within FOLLOW_UP_DAYS of the medical record: an old visit's note (another year) must not clear an old voucher.
 const datedDoctorNotes = (fields) => {
   const recordDate = fields.medical_record?.date;
-  return trustedDoctorPages(fields).filter((d) => d.date && recordDate && daysBetween(d.date, recordDate) <= FOLLOW_UP_DAYS);
+  return trustedDoctorPages(fields).filter((d) => {
+    // No score is not sure, and a date that is not a real one (no days between) is not within the limit.
+    const days = typeof d.confidence === 'number' && d.date && recordDate ? daysBetween(d.date, recordDate) : null;
+    return days != null && days <= FOLLOW_UP_DAYS;
+  });
 };
 const doctorNotesOn = (fields, date) => datedDoctorNotes(fields).filter((d) => d.date === date);
-const pageNumbers = (pages) => pages.map((d) => d.page?.match(/page (\d+)/)?.[1]).filter(Boolean).join(', ');
+// The notes of the claim date's own visit, when the medical record is another visit's. Only with a voucher of that day:
+// without one, the note can be history, and the claim date does not belong to what is claimed.
+function claimVisitNotes(fields) {
+  const claimDate = fields.claim?.accident_date || fields.claim?.appointment_date;
+  const claimed = claimDate !== fields.medical_record?.date && (fields.invoices?.items || []).some((item) => item.date === claimDate);
+  return claimed ? doctorNotesOn(fields, claimDate) : [];
+}
+// Each number once: the two claim PDFs often hold the same photos on the same page numbers.
+const pageNumbers = (pages) => [...new Set(pages.map((d) => d.page?.match(/page (\d+)/)?.[1]).filter(Boolean))].join(', ');
 // The doctor's notes found, by date, so the reader sees which pages the AI compared: "2026-09-24 (pages 4, 15)".
 function doctorNotesText(fields) {
   const byDate = new Map();
   for (const d of datedDoctorNotes(fields)) byDate.set(d.date, [...(byDate.get(d.date) || []), d]);
   if (!byDate.size) return null;
   return `Doctor's notes found: ${[...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, pages]) => `${date}${pageNumbers(pages) ? ` (page ${pageNumbers(pages)})` : ''}`).join(', ')}.`;
+}
+
+// A date that is not the medical record date, but is the date of these doctor's notes: it agrees in full.
+function noteAgreement(label, date, notes) {
+  const pages = pageNumbers(notes);
+  return { confidence: 1, note: `${label} (${date}) matches the doctor's note${pages ? ` on page ${pages}` : ''}.` };
 }
 
 function buildDateConsistencyChecklist(extractedFields) {
@@ -839,25 +857,31 @@ function buildDateConsistencyChecklist(extractedFields) {
   const followUp = items.map((item) => isFollowUpVoucher(item, medicalRecordDate));
   const claimFollowUp = claimDate !== medicalRecordDate ? items.findIndex((item, i) => followUp[i] && item.date === claimDate) : -1;
   const claimExplained = claimDate !== medicalRecordDate ? items.findIndex((item, i) => verdicts[i]?.passed && item.date === claimDate) : -1;
-  // The claim date is the date of a lab voucher the doctor's note was read for (the summary words its review for that).
-  const claimOnLabVoucher = claimDate !== medicalRecordDate && items.some((item, i) => verdicts[i] && item.date === claimDate);
-  const treatmentAgreement = claimExplained >= 0 && claimDate != null && medicalRecordDate != null
-    ? { confidence: 1, note: `Claim date (${claimDate}) is the date of voucher ${claimExplained + 1}, a lab test within the doctor's follow-up of ${verdicts[claimExplained].followUp} from the visit on ${medicalRecordDate}.` }
-    : withNote(dateAgreement(claimDate, medicalRecordDate, 'Claim date', 'Medical record date'),
-      claimFollowUp >= 0 ? `The claim date matches voucher ${claimFollowUp + 1} (possible follow-up visit).` : null);
+  const claimNotes = claimVisitNotes(extractedFields);
+  // The claim date is the date of a lab voucher the doctor's note was read for (the summary words its review for that),
+  // and no doctor's note of its own explains it.
+  const claimOnLabVoucher = claimDate !== medicalRecordDate && !claimNotes.length && items.some((item, i) => verdicts[i] && item.date === claimDate);
+  const claimAgreement = claimNotes.length ? noteAgreement('Claim date', claimDate, claimNotes)
+    : claimExplained >= 0 && claimDate != null && medicalRecordDate != null
+      ? { confidence: 1, note: `Claim date (${claimDate}) is the date of voucher ${claimExplained + 1}, a lab test within the doctor's follow-up of ${verdicts[claimExplained].followUp} from the visit on ${medicalRecordDate}.` }
+      : withNote(dateAgreement(claimDate, medicalRecordDate, 'Claim date', 'Medical record date'),
+        claimFollowUp >= 0 ? `The claim date matches voucher ${claimFollowUp + 1} (possible follow-up visit).` : null);
+
+  // The notes found go on a claim date that does not match, and on one that does when there is more than one visit.
+  const notesFound = doctorNotesText(extractedFields);
+  const visits = new Set(datedDoctorNotes(extractedFields).map((d) => d.date)).size;
+  const treatmentAgreement = claimAgreement && (claimAgreement.confidence < 1 || visits > 1) ? withNote(claimAgreement, notesFound) : claimAgreement;
 
   // A case can have more than one voucher, each with its own date — report the worst
   // (lowest-confidence) agreement found, same "one representative reason" approach the
   // issues[] line already takes for this check (one INVOICE_DATE_INCONSISTENT issue text
   // covers every mismatched voucher, not one line each).
-  const notesFound = doctorNotesText(extractedFields);
   const invoiceAgreements = items
     .map((item, index) => {
       if (verdicts[index]?.passed) return { confidence: 1, note: verdicts[index].note, explained: true };
       const sameDayNotes = item.date !== medicalRecordDate ? doctorNotesOn(extractedFields, item.date) : [];
       if (item.date != null && medicalRecordDate != null && sameDayNotes.length) {
-        const pages = pageNumbers(sameDayNotes);
-        return { confidence: 1, note: `Voucher ${index + 1} date (${item.date}) matches the doctor's note${pages ? ` on page ${pages}` : ''}.`, explained: true };
+        return { ...noteAgreement(`Voucher ${index + 1} date`, item.date, sameDayNotes), explained: true };
       }
       const agreement = withNote(dateAgreement(item.date, medicalRecordDate, `Voucher ${index + 1} date`, 'Medical record date'),
         verdicts[index]?.note
@@ -1538,6 +1562,10 @@ function pagesFor(item, fields) {
   const match = item.code === 'TREATMENT_DATE_INCONSISTENT' && item.passed === false && Array.isArray(fields.field_evidence)
     && recordDateMatch(fields, fields.field_evidence.find((e) => e.field === 'medical_record.date'));
   if (match) pages.push({ what: 'Matching date', page: match.page });
+  // The claim date is another doctor's note's date: that note.
+  if (item.code === 'TREATMENT_DATE_INCONSISTENT') {
+    pages.push(...claimVisitNotes(fields).filter((d) => d.page).map((d) => ({ what: "Doctor's note", page: d.page })));
+  }
   const seen = new Set();
   return pages.filter((p) => !seen.has(`${p.what}|${p.page}`) && seen.add(`${p.what}|${p.page}`));
 }

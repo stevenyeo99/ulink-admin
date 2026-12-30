@@ -18,7 +18,6 @@ Meeting Note STP 2026-12-11
 
 Meeting Note STP 2026-12-18
 1. Policy Contract 6.21 (vitamin & supplementA) & 6.35 (Psychologic, mental
-2. balance not enough, give a suggestion to reject.
 4. Infinite loop
 
 
@@ -48,4 +47,5 @@ Meeting Note STP 2026-12-11
 3. incur date claim checking (show duplicate claim numbers on the detail checklist) = DONE
 
 Meeting Note STP 2026-12-18
+2. balance not enough, give a suggestion to reject. = DONE
 3. bank account number just pick the number = DONE
