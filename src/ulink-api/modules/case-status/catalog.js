@@ -23,6 +23,7 @@ const GROUPS = [
   { id: 'needs_review', label: 'Needs review' },       // a person has to look
   { id: 'done', label: 'Done' },
   { id: 'failed', label: 'Failed' },
+  { id: 'closed', label: 'Closed by a person' }, // finished outside the system (modules/case-close)
 ];
 
 const status = (module, group, label, description) => ({ module, group, label, description });
@@ -56,6 +57,7 @@ const CASE_STATUSES = {
   CLAIM_CREATED: status('claim', 'done', 'Created in IAS', 'The claim is in IAS. Non-STP: waiting for JD3 approval. STP: the settlement report follows.'),
   // Non-STP: JD3 approved it in IAS; ias-claim-approval saved what IAS paid and rejected (payAmt, rejAmt).
   CLAIM_APPROVED: status('claim', 'done', 'Approved in IAS', 'JD3 approved the claim in IAS; the paid and rejected amounts are from IAS.'),
+  CLOSED: status('claim', 'closed', 'Closed', 'A person closed this case here. Its claim in IAS was not changed.'),
   CLAIM_SUBMIT_FAILED: status('claim', 'failed', 'IAS rejected the claim', 'IAS rejected the submission; the reason was emailed to the internal team.'),
   CSR_SENT: status('stp', 'done', 'Settlement report sent', 'STP claim: the settlement report was emailed to the customer.'),
 
@@ -94,6 +96,7 @@ const CASE_STATUSES = {
   API_CLAIM_REVISED: status('claim', 'done', 'Revised in IAS', 'Documents are complete; handed to JD3 for approval in IAS.'),
   API_CLAIM_APPROVED: status('claim', 'done', 'Approved in IAS', 'JD3 approved the claim in IAS; the paid and rejected amounts are from IAS.'),
   API_CLAIM_REVISION_FAILED: status('claim', 'failed', 'IAS rejected the revision', 'IAS rejected the revision; the reason is in the case history.'),
+  API_CLOSED: status('claim', 'closed', 'Closed', 'A person closed this case here. Its claim in IAS was not changed.'),
   API_AWAITING_CSR: status('stp', 'in_progress', 'Waiting for settlement report', 'STP claim: waiting for IAS to produce the settlement report.'),
   API_CSR_SENT: status('stp', 'done', 'Settlement report sent', 'STP claim: the settlement report was emailed to the customer.'),
 };
@@ -109,13 +112,13 @@ function codesInGroup(group) {
 // IAS is always JD3 (API STP goes on to API_AWAITING_CSR).
 const STP_STATUSES = new Set(['CSR_SENT', 'API_AWAITING_CSR', 'API_CSR_SENT']);
 const INCOMPLETE_STATUSES = new Set(['INCOMPLETE', 'API_NO_DOCUMENTS', 'API_INCOMPLETE', 'API_CLAIM_SUSPENDED']);
-const OUTCOMES = ['stp', 'approval', 'incomplete', 'processing'];
+const OUTCOMES = ['stp', 'approval', 'incomplete', 'processing', 'closed'];
 
 function outcomeOf(status, isStp) {
   if (STP_STATUSES.has(status) || (status === 'CLAIM_CREATED' && isStp === true)) return 'stp';
   if (['CLAIM_CREATED', 'API_CLAIM_REVISED', 'CLAIM_APPROVED', 'API_CLAIM_APPROVED'].includes(status)) return 'approval';
   if (INCOMPLETE_STATUSES.has(status)) return 'incomplete';
-  return 'processing';
+  return CASE_STATUSES[status]?.group === 'closed' ? 'closed' : 'processing';
 }
 
 module.exports = { CASE_STATUSES, MODULES, GROUPS, codesInGroup, OUTCOMES, outcomeOf };

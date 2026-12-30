@@ -283,4 +283,4 @@ async function run({ repliesOnly = false } = {}) {
   return repliesOnly ? { processed, leftForEmailPipeline: left, skippedPolicyTickets, errors } : { processed, skippedPolicyTickets, errors };
 }
 
-module.exports = { run, notConfiguredReason, persistSubmission };
+module.exports = { AWAITING_CUSTOMER_STATUSES, run, notConfiguredReason, persistSubmission };

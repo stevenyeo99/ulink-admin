@@ -59,7 +59,7 @@ async function writeClaim(row, now, takeOverFrom = null) {
  * comes with a comment. A finished case can't be claimed. Returns { claim } or { error, status }.
  */
 async function claimCase(caseRecord, user, { takeOver = false, comment = '' } = {}, now = new Date()) {
-  if (CASE_STATUSES[caseRecord.currentStatus]?.group === 'done' && !APPROVAL_STATUSES.includes(caseRecord.currentStatus)) {
+  if (['done', 'closed'].includes(CASE_STATUSES[caseRecord.currentStatus]?.group) && !APPROVAL_STATUSES.includes(caseRecord.currentStatus)) {
     return { status: 400, error: 'This case is finished — nothing to review.' };
   }
   const current = await CaseClaim.findByPk(caseRecord.id);

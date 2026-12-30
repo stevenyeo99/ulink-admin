@@ -49,6 +49,37 @@ it('a per-visit limit is compared with each voucher on its own, never added up',
   expect(lines[2].limit).toBe('H OV, per visit');
 });
 
+// The IAS sample with these visits left on one Vision head.
+const withVisits = (head, visits) => {
+  const copy = JSON.parse(JSON.stringify(sample));
+  const result = copy.payload.results.find((r) => r.plan_id === '2311');
+  result.limits.find((l) => l.limit_type_code === 'H' && l.benefits[0].benefit_type_code === 'VS' && l.benefits[0].benefit_head_code === head).vis_yr = visits;
+  return copy;
+};
+const on = (date, v) => ({ ...v, date });
+
+it('a Vision benefit with no visit left is short although the amount is enough; one visit left passes', () => {
+  const frame = [on('2026-10-08', voucher(1, 100000, 'VS', 'SPFRM'))];
+  expect(checkBalance(sample, plan, frame).lines[0]).toMatchObject({ visitsLeft: 1, enough: true });
+  const { lines, short } = checkBalance(withVisits('SPFRM', 0), plan, frame);
+  expect(short).toHaveLength(1);
+  expect(balanceLineText(lines[0])).toMatch(/^Voucher 1 \(VS .*\): voucher 100,000, not enough\. Balance: Head Level - SPFRM 220,000; .*; Visits this year - SPFRM 0 \(not enough\)$/);
+});
+
+it('vouchers of one day are one visit; another day needs another visit', () => {
+  const lens = (n, date) => on(date, voucher(n, 1000, 'VS', 'SPEC'));
+  expect(checkBalance(sample, plan, [lens(1, '2026-10-08'), lens(2, '2026-10-08'), lens(3, null)]).short).toEqual([]);
+  expect(checkBalance(sample, plan, [lens(1, '2026-10-08'), lens(2, '2026-10-20')]).short.map((l) => l.voucher)).toEqual([2]);
+  expect(checkBalance(sample, plan, [lens(1, '2026-10-08'), lens(2, '2026-10-20'), lens(3, '2026-10-08')]).short.map((l) => l.voucher)).toEqual([2]);
+  // Another benefit has its own visits.
+  expect(checkBalance(sample, plan, [lens(1, '2026-10-08'), on('2026-10-20', voucher(2, 1000, 'VS', 'EYEE'))]).short).toEqual([]);
+});
+
+it('visits 0 on a benefit with no visit limit does not stop: IAS gives 0 there too', () => {
+  const { lines } = checkBalance(sample, plan, [voucher(1, 1000, 'IP', 'SUR'), voucher(2, 1000, 'DT', 'SCP')]);
+  expect(lines.map((l) => [l.enough, l.visitsLeft])).toEqual([[true, null], [true, null]]);
+});
+
 it('a voucher with no head is checked against the type limits only', () => {
   // OP with no head: T OP 0 and CT 8,587,070 — not the head limits (H RX 660,000).
   const { lines } = checkBalance(sample, plan, [voucher(1, 10000, 'OP', null)]);

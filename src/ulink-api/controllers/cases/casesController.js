@@ -25,6 +25,7 @@ const { correctionsInfo } = require('./correctionsController');
 const { reasonLongEnough, REASON_TOO_SHORT } = require('../../modules/ai-feedback/corrections');
 const { claimView, activeClaims, endClaim } = require('../../modules/case-claim/claim');
 const { COMPANY_SQL, COMPANY_KEY_SQL, companyIs, POLICY_NAME_ATTRIBUTES, policyNames } = require('../../modules/shared/policyNames');
+const { closeState, closeCase, reopenCase } = require('../../modules/case-close/close');
 const { inScope } = require('../../modules/auth/caseScope');
 const { workingDaysSince } = require('../../modules/shared/workingDays');
 const { getSettings, lastReadSettings } = require('../../modules/settings/settings');
@@ -396,7 +397,7 @@ async function listCases(req, res) {
   if (!group && !statuses && !q) {
     where[Op.and] = [...(where[Op.and] || []), {
       [Op.or]: [
-        { currentStatus: { [Op.notIn]: moving } },
+        { currentStatus: { [Op.notIn]: [...moving, ...codesInGroup('closed')] } }, // closed: only by its filter or a search
         ...CASE_SOURCES.map((s) => ({ currentStatus: moving, source: s, updatedAt: { [Op.lt]: staleSince(s) } })),
       ],
     }];
@@ -472,12 +473,13 @@ async function getCase(req, res) {
   // corrections: per-item corrections allowed now, what can be corrected, and those made (SYSTEM_4 E4-12).
   // claim: who is reviewing the case right now, or null (SYSTEM_4 E4-22).
   const claim = claimView(await CaseClaim.findByPk(caseRecord.id));
+  const close = closeState(caseRecord, await getSettings());
   if (caseRecord.source !== 'API') {
     // Each check's pages and result label, for the review page (UAT 17/11).
     const checked = forCasePage(caseRecord.documentCheckResult, caseRecord.extractedFields);
     const emailCase = checked === caseRecord.documentCheckResult ? caseRecord : { ...caseRecord.toJSON(), documentCheckResult: checked };
     // The summary and the correction options read the same labels as the findings.
-    return res.json({ case: emailCase, events, documents, ...reviewInfo(emailCase), retry: retryOptions(caseRecord.currentStatus), corrections: await correctionsInfo(caseRecord, emailCase), requests: await requestsInfo(caseRecord), claim });
+    return res.json({ case: emailCase, close, events, documents, ...reviewInfo(emailCase), retry: retryOptions(caseRecord.currentStatus), corrections: await correctionsInfo(caseRecord, emailCase), requests: await requestsInfo(caseRecord), claim });
   }
 
   // API cases: their job data lives in ulink_api_case_steps. Fill the same case fields the page
@@ -491,7 +493,7 @@ async function getCase(req, res) {
   // Email cases get them at their next document check.
   fields.documentCheckResult = forCasePage(withEditItems(fields.documentCheckResult, fields.extractedFields), fields.extractedFields);
   const consoleUploadReason = consoleUploadReasonOf(apiSteps);
-  res.json({ case: fields, events, documents, apiSteps, ...reviewInfo(fields), retry: retryOptions(caseRecord.currentStatus, { consoleUploadReason }), corrections: await correctionsInfo(caseRecord, fields), requests: await requestsInfo(fields), claim });
+  res.json({ case: fields, close, events, documents, apiSteps, ...reviewInfo(fields), retry: retryOptions(caseRecord.currentStatus, { consoleUploadReason }), corrections: await correctionsInfo(caseRecord, fields), requests: await requestsInfo(fields), claim });
 }
 
 /**
@@ -741,6 +743,24 @@ async function retryCase(req, res) {
   return res.json({ caseId: caseRecord.id, previousStatus: prevStatus, currentStatus: action.target });
 }
 
+/**
+ * POST /api/cases/:id/close and /reopen — { comment }. A person closes a stuck case that was finished outside the system,
+ * or takes that back (modules/case-close/close.js). Our record only: nothing goes to IAS or the customer.
+ */
+const closing = (act, why, done) => async (req, res) => {
+  const comment = requiredComment(req, res, why);
+  if (comment === null) return undefined;
+  const caseRecord = await Case.findByPk(req.params.id);
+  if (!caseRecord) return res.status(404).json({ error: { message: `Case ${req.params.id} not found`, status: 404 } });
+  const result = await act(caseRecord, { operator: req.user.name ? `${req.user.name} (${req.user.username})` : req.user.username, comment });
+  if (result.error) return res.status(result.status).json({ error: { message: result.error, status: result.status } });
+  await endClaim(caseRecord.id, req.user.username);
+  logger.info(done, { caseId: caseRecord.id, ...result, username: req.user.username });
+  return res.json({ caseId: caseRecord.id, ...result });
+};
+const closeOneCase = closing(closeCase, 'you close this case', 'Case closed');
+const reopenOneCase = closing(reopenCase, 'you reopen this case', 'Case reopened');
+
 // The released request goes out now, not on the next pipeline run (owner, 2026-12-15), and the Freshdesk ticket follows
 // (JD1-Pending Doc). API: only for a case the review lane does not take (API_NO_DOCUMENTS). Each part takes the lock of its own pipeline step, so it never runs beside it: a busy lock leaves
 // that part to the next pipeline run. The email review lane cannot do it: INCOMPLETE waits for the customer, so a marked
@@ -847,4 +867,4 @@ async function uploadCaseDocuments(req, res) {
   }
 }
 
-module.exports = { retryCase, sendReleasedEmailNow, requiredComment, getCaseStatuses, getOverview, getCompanies, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, releaseMissingDocuments, uploadCaseDocuments, OVERRIDE_TARGETS, REVIEWABLE_STATUSES };
+module.exports = { retryCase, closeOneCase, reopenOneCase, sendReleasedEmailNow, requiredComment, getCaseStatuses, getOverview, getCompanies, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, releaseMissingDocuments, uploadCaseDocuments, OVERRIDE_TARGETS, REVIEWABLE_STATUSES };

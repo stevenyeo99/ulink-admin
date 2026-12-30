@@ -50,7 +50,8 @@ const REJECTED = 'JD3-Rejected';
 // An API case is not a claim yet until recognition read it (no recognizedType): API_REQUEST_REVIEW and API_NO_DOCUMENTS
 // come before the reading when the console has no images, and the no-documents request can open the ticket.
 const NOT_A_CLAIM_YET = ['EMAIL_RECEIVED', 'ATTACHMENTS_STORED', 'READY_FOR_DOCUMENT_READING', 'NOT_RECOGNIZED', 'MANUAL_REVIEW',
-  'API_MANUAL_REVIEW'];
+  'API_MANUAL_REVIEW',
+  'CLOSED', 'API_CLOSED']; // closed by a person (modules/case-close): the ticket stays as it is
 const notAClaimYet = (c) => NOT_A_CLAIM_YET.includes(c.currentStatus) || (c.source === 'API' && !c.recognizedType);
 
 const STPAI = 'STPAI';

@@ -21,6 +21,7 @@
     "db:migrate:undo": "sequelize-cli db:migrate:undo",
     "db:migrate:undo:uat": "node --env-file=.env.uat node_modules/sequelize-cli/lib/sequelize db:migrate:undo",
     "db:migrate:undo:prod": "node --env-file=.env.prod node_modules/sequelize-cli/lib/sequelize db:migrate:undo",
+    "case:close": "node scripts/closeCases.js",
     "user:create": "node scripts/users.js create",
     "user:reset-password": "node scripts/users.js reset-password",
     "user:disable": "node scripts/users.js disable",

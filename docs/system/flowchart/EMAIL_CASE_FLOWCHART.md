@@ -2,7 +2,7 @@
 
 This chart shows how an email case moves from a claim email in the mailbox to the IAS claim. It shows the pipeline jobs in order, the stops where a person decides, and the emails that go out. The source is `src/ulink-api/modules/pipeline/service.js` (`STEPS`) and the input and output statuses of each email job.
 
-Last checked against the code: 2026-12-29. Published copy: https://claude.ai/artifact/7P9o1eg88DDG3vn28foN43 (private, republish it from this file after each change).
+Last checked against the code: 2026-12-30. Published copy: https://claude.ai/artifact/7P9o1eg88DDG3vn28foN43 (private, republish it from this file after each change).
 
 Image: [EMAIL_CASE_FLOWCHART.svg](EMAIL_CASE_FLOWCHART.svg). A Claude Code hook renders it from the chart below after each save of this file (`.claude/hooks/render-api-flowchart.sh`). If you edit the file outside Claude Code, run `.claude/hooks/render-api-flowchart.sh --all`.
 
@@ -15,7 +15,7 @@ This part is for business users. The chart below has the detail.
 1. A member emails a claim with the claim form, vouchers and medical documents. The system saves the email and its files. On Freshdesk, a policy list on the System settings page can limit which policies the system takes. The policy number is the second value in square brackets in the subject. A ticket of another policy stays in Freshdesk for Ops.
 2. The AI reads every page. After a reply with documents, it reads only the new pages and adds them to the claim. If the email is not a claim that ULINK handles, the system tells the sender to contact customer service. If the AI cannot read the documents well, a person reads them.
 3. The member gets an email that says the claim was received.
-4. The system checks the member in IAS: the member, the claimant name, the policy, the coverage, the bank details and the balance. If something does not match, a person checks the case.
+4. The system checks the member in IAS: the member, the claimant name, the policy, the coverage, the bank details and the balance (the amount, and for Vision also the visits left this year). If something does not match, a person checks the case.
 5. The system checks that every required document is there. If documents are missing, the system writes a request with the list, but it does not send it. A person goes through the list in the Review workspace: Mark OK on an item that is fine, and Ask the customer on an item that is really missing. The draft drops an item marked OK at once. The save then sends the request with the asked items only. The member gets the email at once, and the Freshdesk ticket moves to JD1-Pending Doc. When the member replies with the documents, the case starts again from step 2.
 6. The system uploads the documents to the IAS console.
 7. The system prepares the claim and creates it in IAS.
@@ -120,3 +120,7 @@ flowchart TD
 - A claim with two visits: the claim date and each voucher date also pass on the date of another doctor's note, when the AI was sure of that page and it is within 30 days of the medical record date. The claim date also needs a voucher of that day (`document-checking/checklist.js`, `doctorNotesOn`). The finding names the notes found, with their dates and pages (owner, 2026-12-30).
 - *System settings → Read the dates on photos a second time* (`readDatesFromPhotos`, off by default). On: each page with a photo or a scan gets one more AI call on the full-size photo, only for its dates (`modules/claim-recognition/pageDates.js`). The extraction uses these dates. If the saved medical record date is not on the photo, the case waits for a person at `DOCUMENTS_UNSURE`, even when `holdUnsureDocumentPass` is off (owner, 2026-12-29). The finding *Medical record date* shows both dates. The same applies when no medical record date was saved, but a photo page that can be the medical record shows the visit date. If a check of the medical record or of the dates failed, that failed check shows what the photo reads, and the person decides there before the customer is asked. If the saved date differs from the claim form, and another medical page shows a date that matches the claim form and a voucher, the failed date check also shows that date and its page. The system never saves it by itself. If the reading fails, the case continues with the page reading alone. Both flows use it.
 - When a job fails because IAS, the console or LM Studio does not answer, the case keeps its status. The next pipeline run tries again.
+
+## Close case
+
+A person can close a stuck case on the case page, with a reason (*Close case*, 2026-12-30). A stuck case waits for a person or the customer, or it failed, or it did not move for longer than the pipeline alert limit in *System settings*. A case that waits for IAS or the console cannot be closed, because the system checks it every run. While a job runs, the close is refused. The case goes to `CLOSED`. No job moves it and it sends no more emails. Its claim in IAS does not change. *Reopen case* puts it back at the status where it was closed.

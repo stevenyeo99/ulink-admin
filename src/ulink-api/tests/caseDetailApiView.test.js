@@ -9,6 +9,7 @@ jest.mock('../db/models', () => ({
   CaseDocument: { findAll: jest.fn(async () => []) },
   ApiCaseStep: { findAll: jest.fn() },
   AiFeedback: { findAll: jest.fn(async () => []) },
+  Setting: { findAll: jest.fn(async () => []) },
   EmailThread: {},
   EmailMessage: {},
   EmailAttachment: {},
@@ -91,7 +92,7 @@ describe('getCase', () => {
 
     const body = await call();
 
-    expect(Object.keys(body)).toEqual(['case', 'events', 'documents', 'assessmentSummary', 'nextAction', 'override', 'retry', 'corrections', 'requests', 'claim']);
+    expect(Object.keys(body)).toEqual(['case', 'close', 'events', 'documents', 'assessmentSummary', 'nextAction', 'override', 'retry', 'corrections', 'requests', 'claim']);
     expect(body.override).toMatchObject({ allowed: true, target: 'MEMBER_VERIFIED' });
     expect(body.nextAction).toMatchObject({ who: 'Customer', act: false }); // SYSTEM_4 E4-21: "Next" on the case page
     expect(body.case).toBe(emailCase); // the model instance itself, untouched

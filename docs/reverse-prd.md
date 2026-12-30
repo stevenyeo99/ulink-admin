@@ -94,6 +94,8 @@ Actions on this page:
 | Request more information (reviewer's own lines) and mark a line done | Document stops | Super admin |
 | Customer email draft (copy and send by hand) | Cases waiting on documents | Any logged-in user |
 | Mark a correction trusted | Corrections made by another person | Super admin |
+| Close case, with a reason | A case that waits for a person or the customer, that failed, or that stopped moving | Super admin |
+| Reopen case, with a reason | A closed case | Super admin |
 | Reset the case (read it again from the start) | Email cases | Super admin |
 
 ### 3.7 Review workspace (`/cases/:id/review`)

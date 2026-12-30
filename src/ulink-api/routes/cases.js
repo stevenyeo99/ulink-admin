@@ -1,6 +1,6 @@
 const express = require('express');
 const { requireRole } = require('../modules/auth/auth');
-const { getCaseStatuses, getOverview, getCompanies, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, retryCase, releaseMissingDocuments, uploadCaseDocuments } = require('../controllers/cases/casesController');
+const { getCaseStatuses, getOverview, getCompanies, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, retryCase, closeOneCase, reopenOneCase, releaseMissingDocuments, uploadCaseDocuments } = require('../controllers/cases/casesController');
 const { createCorrection, createCorrections, createConfirmation, trustCorrection } = require('../controllers/cases/correctionsController');
 const { claim, release } = require('../controllers/cases/claimController');
 const { requestInformation, markRequestDone, getEmailDraft } = require('../controllers/cases/requestsController');
@@ -502,6 +502,48 @@ router.post('/:id/reset', requireRole('super_admin'), requireNotHeldByOther, res
  *       409: { description: The case changed meanwhile }
  */
 router.post('/:id/retry', requireNotHeldByOther, retryCase);
+
+/**
+ * @openapi
+ * /api/cases/{id}/close:
+ *   post:
+ *     tags: [cases]
+ *     summary: Close a stuck case that was finished outside the system (super admin)
+ *     description: >
+ *       Only a case that waits for a person or the customer, failed, or did not move for longer than the pipeline-stale
+ *       setting. It leaves the work lists and sends no more emails. Nothing goes to IAS. A comment is required.
+ *     parameters:
+ *       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { type: object, required: [comment], properties: { comment: { type: string } } }
+ *     responses:
+ *       200: { description: "{ caseId, previousStatus, currentStatus }" }
+ *       400: { description: No comment, or the case is finished, closed or still moving }
+ *       409: { description: The case changed meanwhile, or the pipeline is running and can take it }
+ */
+router.post('/:id/close', requireRole('super_admin'), requireNotHeldByOther, closeOneCase);
+
+/**
+ * @openapi
+ * /api/cases/{id}/reopen:
+ *   post:
+ *     tags: [cases]
+ *     summary: Put a closed case back at the status it was closed at (super admin)
+ *     parameters:
+ *       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema: { type: object, required: [comment], properties: { comment: { type: string } } }
+ *     responses:
+ *       200: { description: "{ caseId, previousStatus, currentStatus }" }
+ *       400: { description: No comment, or the case is not closed }
+ */
+router.post('/:id/reopen', requireRole('super_admin'), requireNotHeldByOther, reopenOneCase);
 
 /**
  * @openapi

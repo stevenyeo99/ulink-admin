@@ -10,7 +10,7 @@ import { pickSource, useCaseSources } from '../hooks/useSource';
 import { PipelineHealth } from '../components/common/PipelineHealth';
 
 // Order of the cards: what needs people first, then what is moving, then outcomes.
-const CARD_ORDER = ['needs_review', 'waiting_customer', 'in_progress', 'done', 'failed'];
+const CARD_ORDER = ['needs_review', 'waiting_customer', 'in_progress', 'done', 'failed', 'closed'];
 
 /**
  * Dashboard home (docs/imp/demo/API DAY1/PREV_FEEDBACK/CONSOLE_DASHBOARD_DESIGN.md): how many cases
@@ -44,7 +44,7 @@ export function OverviewPage() {
       <PipelineHealth source={source} />
       {isError && <p className="mb-4 text-sm text-red-600">Couldn't load the numbers. Refresh to try again.</p>}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         <Link
           to={casesLink({ sort: 'createdAt' })}
           className="rounded-xl2 border border-slate-900/5 bg-white/80 p-4 shadow-glass backdrop-blur-xl hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ulink-teal/60"
@@ -78,13 +78,14 @@ export function OverviewPage() {
   );
 }
 
-// The four outcomes, bottom to top (ulink-api modules/case-status/catalog.js outcomeOf). Colors passed the dataviz
+// The outcomes, bottom to top (ulink-api modules/case-status/catalog.js outcomeOf). Colors passed the dataviz
 // palette validator (light); below 3:1 contrast, so every count is also written in the legend.
 const OUTCOMES: { key: Exclude<keyof OutcomeDay, 'day'>; label: string; color: string }[] = [
   { key: 'stp', label: 'STP (paid straight through)', color: '#1baf7a' },
   { key: 'approval', label: 'Require approval (JD3)', color: '#2a78d6' },
   { key: 'incomplete', label: 'Incomplete (waiting for documents)', color: '#eb6834' },
   { key: 'processing', label: 'Being processed', color: '#cbd5e1' },
+  { key: 'closed', label: 'Closed by a person', color: '#64748b' },
 ];
 
 const dayLabel = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });

@@ -187,6 +187,14 @@ async function runStep(pipelineRunId, blockName, service, sequence, { lockName =
   }
 }
 
+// Every email sender step shares one lock with the email review lane's sender (SYSTEM_5): a task is never sent
+// by two senders at once (a task is only marked SENT after it went out).
+// The API pipeline's mailbox read shares email-intake's lock the same way (one mailbox, one reader at a time).
+const lockNameOf = (blockName) => (blockName.startsWith('email-sender') ? 'email-sender' : (SHARED_LOCKS[blockName] || blockName));
+
+// The job locks of a pipeline's steps (Close case waits for them, modules/case-close).
+const lockNames = (pipeline) => [...new Set(PIPELINES[pipeline].map(([blockName]) => lockNameOf(blockName)))];
+
 /**
  * Creates the PipelineRun row and returns immediately — split out from executeSteps()
  * so a caller (controllers/job/pipelineController.js) can respond with the new run's id
@@ -208,11 +216,7 @@ async function executeSteps(pipelineRun, onlySteps = null) {
     let sequence = 0;
     const steps = PIPELINES[pipelineRun.pipeline].filter(([blockName]) => !onlySteps || onlySteps.includes(blockName));
     for (const [blockName, service] of steps) {
-      // Every email sender step shares one lock with the email review lane's sender (SYSTEM_5): a task is never sent
-      // by two senders at once (a task is only marked SENT after it went out).
-      // The API pipeline's mailbox read shares email-intake's lock the same way (one mailbox, one reader at a time).
-      const lockName = blockName.startsWith('email-sender') ? 'email-sender' : (SHARED_LOCKS[blockName] || blockName);
-      await runStep(pipelineRun.id, blockName, service, sequence, { lockName });
+      await runStep(pipelineRun.id, blockName, service, sequence, { lockName: lockNameOf(blockName) });
       sequence += 1;
     }
 
@@ -240,4 +244,4 @@ function stepNames(pipeline) {
   return PIPELINES[pipeline].map(([blockName]) => blockName);
 }
 
-module.exports = { run, startRun, executeSteps, stepNames, runStep, STEPS, API_STEPS, PIPELINES };
+module.exports = { lockNames, run, startRun, executeSteps, stepNames, runStep, STEPS, API_STEPS, PIPELINES };

@@ -73,6 +73,15 @@ export function retryCase(id: string, action: string, comment: string): Promise<
   return request(`/api/cases/${id}/retry`, { method: 'POST', body: JSON.stringify({ action, comment }) });
 }
 
+// Close a stuck case that was finished outside the system, or reopen it (super admin). IAS is not changed.
+export function closeCase(id: string, comment: string): Promise<{ caseId: string; previousStatus: string; currentStatus: string }> {
+  return request(`/api/cases/${id}/close`, { method: 'POST', body: JSON.stringify({ comment }) });
+}
+
+export function reopenCase(id: string, comment: string): Promise<{ caseId: string; previousStatus: string; currentStatus: string }> {
+  return request(`/api/cases/${id}/reopen`, { method: 'POST', body: JSON.stringify({ comment }) });
+}
+
 // The claim preparation stop (API_PREPARATION_REVIEW): a person decides the diagnosis code and/or voucher benefits the AI
 // wasn't sure of; claim preparation then uses them (super admin). voucher: 0-based.
 export function choosePreparation(

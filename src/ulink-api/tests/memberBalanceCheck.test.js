@@ -47,6 +47,15 @@ it('picks a head per voucher, asks IAS with the member values, and raises member
   });
 });
 
+it('no visit left raises the finding with its own cover key, so an amount bypass does not cover it', async () => {
+  const used = JSON.parse(JSON.stringify(sample));
+  used.payload.results[0].limits.find((l) => l.limit_type_code === 'H' && l.benefits[0].benefit_head_code === 'SPFRM').vis_yr = 0;
+  getMemberLimitBalance.mockResolvedValue(used);
+  pickBenefit.mockResolvedValue({ pick: { benefitType: 'VS', benefitHead: 'SPFRM' }, confidence: 0.9, reason: 'frame' });
+  expect((await checkMemberBalance(fields([surgeon(100000)]), info)).issue).toMatchObject({ reasonCode: 'BALANCE_NOT_ENOUGH', coverKeys: ['1|VS|SPFRM|100000|visits'] });
+  expect((await checkMemberBalance(fields([surgeon(300000)]), info)).issue.coverKeys).toEqual(['1|VS|SPFRM|300000', '1|VS|SPFRM|300000|visits']);
+});
+
 it('reuses a saved pick while the voucher is unchanged: no new AI call', async () => {
   const first = await checkMemberBalance(fields([surgeon(100000)]), info);
   pickBenefit.mockClear();

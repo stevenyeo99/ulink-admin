@@ -1,3 +1,5 @@
+const { Op } = require('sequelize');
+const { codesInGroup } = require('../../modules/case-status/catalog');
 const { leavesLane } = require('../../modules/review-lane/marker');
 
 module.exports = (sequelize, DataTypes) => {
@@ -38,7 +40,10 @@ module.exports = (sequelize, DataTypes) => {
   // action that ends at a stop or a wait (a request to the customer) leaves nothing for the lane to do.
   Case.addHook('beforeBulkUpdate', (options) => {
     const values = options.attributes;
-    if (typeof values?.currentStatus !== 'string' || !leavesLane(values.currentStatus)) return;
+    if (typeof values?.currentStatus !== 'string') return;
+    // A case a person closed moves only by Reopen (modules/case-close): a job that took it before must not bring it back.
+    if (!options.reopen) options.where = { [Op.and]: [options.where, { currentStatus: { [Op.notIn]: codesInGroup('closed') } }] };
+    if (!leavesLane(values.currentStatus)) return;
     values.reviewPendingAt = null;
     values.reviewPendingBy = null;
     if (Array.isArray(options.fields)) options.fields.push(...['reviewPendingAt', 'reviewPendingBy'].filter((f) => !options.fields.includes(f)));

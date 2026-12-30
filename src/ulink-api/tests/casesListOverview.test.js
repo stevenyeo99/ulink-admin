@@ -138,7 +138,7 @@ it('counts the last 14 days of claims by outcome, per Myanmar day', async () => 
   const { body } = await call(getOverview, { source: 'API' });
 
   expect(body.days).toHaveLength(14);
-  expect(body.days.at(-1)).toEqual({ day: today, stp: 2, approval: 2, incomplete: 1, processing: 1 });
+  expect(body.days.at(-1)).toEqual({ day: today, stp: 2, approval: 2, incomplete: 1, processing: 1, closed: 0 });
   expect(body.days[0]).toMatchObject({ stp: 0, approval: 0, incomplete: 0, processing: 0 });
   expect(Case.findAll.mock.calls[1][0].where.source).toBe('API');
 });

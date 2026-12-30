@@ -50,6 +50,7 @@ export interface OutcomeDay {
   approval: number;
   incomplete: number;
   processing: number;
+  closed: number;
 }
 
 export interface ListCasesResponse {
@@ -426,6 +427,14 @@ export interface GetCaseResponse {
   claim: CaseClaim | null;
   /** A case IAS or the console refused: what a person can try again (ulink-api modules/case-retry/retry.js). */
   retry: RetryInfo | null;
+  /** Whether a person can close the case now, or it is closed (ulink-api modules/case-close/close.js). */
+  close: CaseCloseInfo;
+}
+
+export interface CaseCloseInfo {
+  closed: boolean;
+  allowed: boolean;
+  reason: string | null;
 }
 
 export interface RetryInfo {
@@ -546,7 +555,7 @@ export interface ResetCaseResponse {
 
 // Case status catalog (GET /api/cases/statuses — ulink-api modules/case-status/catalog.js). Codes stay
 // internal; the console shows label / description and groups by module / group.
-export type StatusGroup = 'in_progress' | 'waiting_customer' | 'needs_review' | 'done' | 'failed';
+export type StatusGroup = 'in_progress' | 'waiting_customer' | 'needs_review' | 'done' | 'failed' | 'closed';
 
 export interface CaseStatusInfo {
   module: string;

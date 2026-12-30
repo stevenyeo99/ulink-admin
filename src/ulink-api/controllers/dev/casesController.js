@@ -1,4 +1,5 @@
 const { Case, CaseEvent } = require('../../db/models');
+const { CASE_STATUSES } = require('../../modules/case-status/catalog');
 const { closeRequests } = require('../../modules/case-requests/requests');
 const logger = require('../../utils/logger');
 
@@ -53,6 +54,8 @@ async function resetOneCase(caseId, to, { source = 'dev tool', comment = null } 
         'Resetting would erase the only local record of an already-created, non-idempotent external claim.'
     );
   }
+
+  if (CASE_STATUSES[caseRecord.currentStatus]?.group === 'closed') throw new Error(`Case ${caseId} is closed. Reopen it first.`);
 
   const clearedFields = RESET_FIELDS[to];
   const previousStatus = caseRecord.currentStatus;

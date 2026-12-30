@@ -3,12 +3,17 @@
 // - the balance entry is the results[] item with the member plan's plan_id and rev_no
 // - every limit that covers a voucher counts: Benefit Head (H), Benefit Type (T), Combine Head (CH), Combine Type (CT)
 // - the amounts are the remaining balance; null = no limit (skipped); 0 = used up
-// - the claim being checked is not in the balance, so each voucher is compared with what is left
+// - the claim being checked is not in the balance, so each voucher is compared with what is left (open again
+//   2026-12-30: IAS seems to count it, PRD Q5)
 
 // Remaining balances: vouchers that share a limit are added up against it.
 const BALANCE_FIELDS = { amt_yr: null, amt_dis_yr: 'year per disability', amt_life: 'lifetime', amt_dis_life: 'lifetime per disability', amt_pocy: 'policy period' };
 // A limit for one visit: each voucher on its own.
 const VISIT_FIELDS = { amt_vis: 'per visit' };
+// Visits left this year (vis_yr), after the amounts (owner, 2026-12-30). IAS also gives 0 when a benefit has no visit limit
+// (outpatient, dental), so only the benefits known to have one are checked, on their own head limit. Not checked: the
+// limit that lenses and frames share (SPEC + SPFRM).
+const VISIT_LIMITED = ['VS/SPFRM', 'VS/SPEC', 'VS/EYEE', 'VS/FOHG'];
 // Not compared (Q3a): amt_day, amt_sur, chronic_ongoing_amt*, deduct_amt*, copay_amt_yr.
 const COMPARED_FIELDS = [...Object.keys(BALANCE_FIELDS), ...Object.keys(VISIT_FIELDS)];
 
@@ -74,10 +79,22 @@ function descriptions(limits, voucher) {
   return { benefitTypeDesc: type, benefitHeadDesc: head };
 }
 
+// The visits left for this voucher, or null when its benefit has no visit limit. Vouchers of one benefit on the same day
+// are one visit; earlier: the dates of the vouchers before, per benefit. A voucher with no date counts as an earlier visit.
+function visitsLeft(covering, voucher, earlier) {
+  const benefit = `${code(voucher.benefitType)}/${code(voucher.benefitHead)}`;
+  const limit = covering.find((l) => l.limit_type_code === 'H' && l.vis_yr != null);
+  if (!VISIT_LIMITED.includes(benefit) || !limit) return null;
+  if (!earlier.has(benefit)) earlier.set(benefit, []);
+  const dates = earlier.get(benefit); // in the order first seen: the day's place is the visits before it
+  if (voucher.date && !dates.includes(voucher.date)) dates.push(voucher.date);
+  return Number(limit.vis_yr) - Math.max(dates.indexOf(voucher.date), 0);
+}
+
 /**
- * vouchers: [{ voucher (1-based number), amount, benefitType, benefitHead (null when not known) }], in the order the AI
+ * vouchers: [{ voucher (1-based number), date, amount, benefitType, benefitHead (null when not known) }], in the order the AI
  * read them. Returns { planFound, lines, short }: one line per voucher with the lowest balance left among the limits that
- * cover it, the limit that gave it, and enough (true / false; null when the voucher has no amount or no type). short:
+ * cover it, the limit that gave it, the visits left (visitsLeft), and enough (true / false; null when the voucher has no amount or no type). short:
  * the lines that are not enough — the member:balance finding.
  */
 function checkBalance(balanceResponse, planKey, vouchers) {
@@ -87,6 +104,7 @@ function checkBalance(balanceResponse, planKey, vouchers) {
 
   const limits = plan.limits || [];
   const used = new Map(); // `${limit index}:${field}` → amount of the vouchers before
+  const visitDates = new Map();
   const lines = vouchers.map((voucher) => {
     const base = { ...voucher, ...descriptions(limits, voucher) };
     // An amount that is not a number (none read) is not checked — never a false shortage, never NaN on a shared limit.
@@ -114,9 +132,14 @@ function checkBalance(balanceResponse, planKey, vouchers) {
         if (limit[field] != null) used.set(`${index}:${field}`, (used.get(`${index}:${field}`) || 0) + Number(voucher.amount));
       }
     }
-    return lowest
-      ? { ...base, balanceLeft: lowest.left, limit: lowest.label, earlier: lowest.earlier, enough: lowest.left >= Number(voucher.amount), balances: balances.map((b) => ({ level: b.level, left: b.left, earlier: b.earlier, enough: b.enough })) }
-      : { ...base, balanceLeft: null, limit: null, earlier: false, enough: true }; // no limit covers it
+    const visits = visitsLeft(covering.map((c) => c.limit), voucher, visitDates);
+    if (visits != null) balances.push({ level: `Visits this year - ${voucher.benefitHead}`, left: Math.max(visits, 0), earlier: false, enough: visits >= 1 });
+    if (!balances.length) return { ...base, balanceLeft: null, limit: null, earlier: false, enough: true }; // no limit covers it
+    return {
+      ...base, balanceLeft: lowest?.left ?? null, limit: lowest?.label ?? null, earlier: lowest?.earlier ?? false, visitsLeft: visits,
+      enough: balances.every((b) => b.enough),
+      balances: balances.map((b) => ({ level: b.level, left: b.left, earlier: b.earlier, enough: b.enough })),
+    };
   });
   return { planFound: true, lines, short: lines.filter((l) => l.enough === false) };
 }
@@ -131,7 +154,7 @@ function balanceLineText(line) {
   const what = `${line.voucher == null ? 'Claim total' : `Voucher ${line.voucher}`} (${[type || 'benefit not known', head].filter(Boolean).join(' / ')})`;
   const claimed = `${line.voucher == null ? 'claimed' : 'voucher'} ${amount(line.amount)}`;
   if (line.enough == null) return `${what}: ${line.amount == null || !Number.isFinite(Number(line.amount)) ? 'no amount read' : claimed}, balance not checked`;
-  if (line.balanceLeft == null) return `${what}: ${claimed}, no limit, enough`;
+  if (!line.balances?.length) return `${what}: ${claimed}, no limit, enough`;
   const balances = (line.balances || []).map((b) => `${b.level} ${amount(b.left)}${b.earlier ? ' left' : ''}${b.enough ? '' : ' (not enough)'}`);
   return `${what}: ${claimed}, ${line.enough ? 'enough' : 'not enough'}. Balance: ${balances.join('; ')}`;
 }

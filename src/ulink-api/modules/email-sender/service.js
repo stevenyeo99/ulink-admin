@@ -140,6 +140,8 @@ async function run({ taskTypes, caseIds = null } = {}) {
       status: 'PENDING',
       ...(taskTypes ? { taskType: { [Sequelize.Op.in]: taskTypes } } : {}),
       ...(caseIds ? { caseId: caseIds } : {}),
+      // A closed case (modules/case-close) sends nothing: its emails wait, and go out only if a person reopens it.
+      [Sequelize.Op.and]: Sequelize.literal(`NOT EXISTS (SELECT 1 FROM ulink_cases c WHERE c.id = "EmailTask"."case_id" AND c.current_status = 'CLOSED')`),
     },
     limit: config.emailSender.batchLimit,
     order: [['createdAt', 'ASC']],

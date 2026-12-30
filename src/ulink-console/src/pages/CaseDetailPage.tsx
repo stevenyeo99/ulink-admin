@@ -10,6 +10,7 @@ import { JobStepsSection } from '../components/cases/JobStepsSection';
 import { EmailThreadSection } from '../components/cases/EmailThreadSection';
 import { CaseAdminActions } from '../components/cases/CaseAdminActions';
 import { CaseOverridePanel } from '../components/cases/CaseOverridePanel';
+import { CaseClosePanel } from '../components/cases/CaseClosePanel';
 import { CaseRetryPanel } from '../components/cases/CaseRetryPanel';
 import { PreparationReviewPanel } from '../components/cases/PreparationReviewPanel';
 import { BenefitReviewPanel } from '../components/cases/BenefitReviewPanel';
@@ -83,7 +84,7 @@ export function CaseDetailPage() {
   if (isLoading) return <div className="p-6 text-sm text-slate-400">Loading…</div>;
   if (isError || !data) return <div className="p-6 text-sm text-red-600">Couldn't load this case. It may have been removed.</div>;
 
-  const { case: caseRecord, events, documents, apiSteps, assessmentSummary, override, nextAction, corrections, requests, claim, retry } = data;
+  const { case: caseRecord, events, documents, apiSteps, assessmentSummary, override, nextAction, corrections, requests, claim, retry, close } = data;
   const fieldsRead = caseRecord.documentCheckResult?.checklist?.find((item) => item.code === 'FIELDS_READ')?.fields;
   const isApi = caseRecord.source === 'API';
 
@@ -136,6 +137,7 @@ export function CaseDetailPage() {
       {isSuperAdmin() && <PreparationReviewPanel key={`preparation-${caseRecord.id}`} caseRecord={caseRecord} />}
       {isSuperAdmin() && <CaseOverridePanel caseRecord={caseRecord} override={override} summary={assessmentSummary} unsaved={unsavedLines} />}
       <ReviewerChecklistPanel key={caseRecord.id} caseId={caseRecord.id} requests={requests} threads={caseRecord.EmailThreads} onUnsavedChange={setUnsavedLines} />
+      {isSuperAdmin() && <CaseClosePanel key={`close-${caseRecord.id}`} caseId={caseRecord.id} close={close} />}
       {/* Corrections are made per finding on the review page; here the ones made so far and a link there. */}
       {corrections && <CaseCorrectionPanel caseId={caseRecord.id} corrections={corrections} linkToReview />}
 

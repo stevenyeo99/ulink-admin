@@ -92,6 +92,8 @@ async function pendingRequests(caseIds = null) {
       job: SOURCE_JOBS,
       [Sequelize.Op.and]: [
         Sequelize.literal(`jsonb_typeof("ApiCaseStep"."output"->'email') = 'object'`),
+        // A closed case (modules/case-close) sends nothing: its emails wait, and go out only if a person reopens it.
+        Sequelize.literal(`NOT EXISTS (SELECT 1 FROM ulink_cases c WHERE c.id = "ApiCaseStep"."case_id" AND c.current_status = 'API_CLOSED')`),
         Sequelize.literal(`NOT EXISTS (SELECT 1 FROM ulink_api_case_steps sent
           WHERE sent.job = '${JOB}' AND sent.status = 'DONE'
           AND sent.input->>'sourceStepId' = "ApiCaseStep"."id"::text)`),

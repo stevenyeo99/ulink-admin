@@ -112,7 +112,7 @@ async function checkMemberBalance(extractedFields, iasMemberInfoResponse, previo
   // type with no head counts as its type.
   const fallbackType = claimBenefitType(extractedFields, memberPlans);
   const vouchers = items.length
-    ? items.map((item, i) => ({ voucher: i + 1, amount: item.subtotal, benefitType: picks[i].benefitType ?? fallbackType, benefitHead: picks[i].benefitHead }))
+    ? items.map((item, i) => ({ voucher: i + 1, date: item.date ?? null, amount: item.subtotal, benefitType: picks[i].benefitType ?? fallbackType, benefitHead: picks[i].benefitHead }))
     // No voucher yet: the claim total against the type limits (the document check asks for the vouchers).
     : [{ voucher: null, amount: extractedFields.claim?.total_claim_amount ?? null, benefitType: fallbackType, benefitHead: null }];
 
@@ -133,13 +133,21 @@ async function checkMemberBalance(extractedFields, iasMemberInfoResponse, previo
 // 2026-10-26, option A1) — the short vouchers (number, head, amount), not the balance figure, so a balance that moves in
 // IAS does not hold the case again; a new short voucher does. skip: 0-based vouchers left out (unsure heads, judged after
 // a person chooses them).
+// A shortage of visits has its own key: a bypass of the amount does not cover it, and the other way round.
+function coverKeysOf(line) {
+  const key = `${line.voucher ?? 'claim'}|${line.benefitType ?? ''}|${line.benefitHead ?? ''}|${line.amount}`;
+  const noVisits = line.visitsLeft != null && line.visitsLeft < 1;
+  const amountShort = !noVisits || (line.balanceLeft != null && line.balanceLeft < Number(line.amount));
+  return [...(amountShort ? [key] : []), ...(noVisits ? [`${key}|visits`] : [])];
+}
+
 function balanceIssue(lines, skip = []) {
   const short = lines.filter((line) => line.enough === false && !skip.includes((line.voucher ?? 0) - 1));
   return short.length
     ? {
       item: 'member:balance', reasonCode: 'BALANCE_NOT_ENOUGH',
       reason: `Balance not enough: ${short.map((line) => line.text).join('; ')}.`,
-      coverKeys: short.map((line) => `${line.voucher ?? 'claim'}|${line.benefitType ?? ''}|${line.benefitHead ?? ''}|${line.amount}`),
+      coverKeys: short.flatMap(coverKeysOf),
     }
     : null;
 }
@@ -174,7 +182,7 @@ async function recheckBalance(extractedFields, iasMemberInfoResponse, memberVeri
   const items = extractedFields.invoices?.items || [];
   const fallbackType = claimBenefitType(extractedFields, iasMemberInfoResponse?.payload?.memberPlans);
   const vouchers = items.length
-    ? items.map((item, i) => ({ voucher: i + 1, amount: item.subtotal, benefitType: heads[i]?.benefitType ?? fallbackType, benefitHead: heads[i]?.benefitHead ?? null }))
+    ? items.map((item, i) => ({ voucher: i + 1, date: item.date ?? null, amount: item.subtotal, benefitType: heads[i]?.benefitType ?? fallbackType, benefitHead: heads[i]?.benefitHead ?? null }))
     : [{ voucher: null, amount: extractedFields.claim?.total_claim_amount ?? null, benefitType: heads[0]?.benefitType ?? fallbackType, benefitHead: heads[0]?.benefitHead ?? null }];
   const result = checkBalance(balanceResponse, memberPlanKey(iasMemberInfoResponse), vouchers);
   if (!result.planFound) return notChecked("IAS returned no balance for the member's plan.");

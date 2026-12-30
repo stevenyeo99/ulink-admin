@@ -51,7 +51,7 @@ it('the case model clears the marker on any status update that leaves the lane (
   const define = () => ({ addHook: (name, fn) => { if (name === 'beforeBulkUpdate') hook = fn; } });
   require('../db/models/case')({ define }, new Proxy({}, { get: () => () => ({}) }));
   const run = (attributes) => { const options = { attributes: { ...attributes }, fields: Object.keys(attributes) }; hook(options); return options; };
-  expect(run({ currentStatus: 'DOCUMENTS_REVIEW' })).toEqual({ attributes: { currentStatus: 'DOCUMENTS_REVIEW', reviewPendingAt: null, reviewPendingBy: null }, fields: ['currentStatus', 'reviewPendingAt', 'reviewPendingBy'] });
+  expect(run({ currentStatus: 'DOCUMENTS_REVIEW' })).toMatchObject({ attributes: { currentStatus: 'DOCUMENTS_REVIEW', reviewPendingAt: null, reviewPendingBy: null }, fields: ['currentStatus', 'reviewPendingAt', 'reviewPendingBy'] });
   expect(run({ currentStatus: 'MEMBER_VERIFIED' }).attributes).toEqual({ currentStatus: 'MEMBER_VERIFIED' });
   // A person's save that ends at a wait (a request to the customer) is not marked: nothing in the lane would move it.
   expect(run({ currentStatus: 'INCOMPLETE', reviewPendingAt: 'now' }).attributes.reviewPendingAt).toBeNull();

@@ -96,6 +96,7 @@ Each limit has several amount fields. They are treated as follows (owner, 2026-1
 |---|---|---|
 | `amt_yr`, `amt_dis_yr`, `amt_life`, `amt_dis_life`, `amt_pocy` | Remaining balance (year, year per disability, lifetime, lifetime per disability, policy period) | Compared. Vouchers that share the limit are added up |
 | `amt_vis` | Limit for one visit | Compared with each voucher on its own, not added up |
+| `vis_yr` | Visits left this year | Compared after the amounts, for `VS` `SPFRM`, `SPEC`, `EYEE` and `FOHG` only, on the head limit (owner, 2026-12-30). 0 stops the case. Vouchers of one day are one visit. For all other benefits 0 also means no visit limit, so it is not compared |
 | `amt_day`, `amt_sur`, `chronic_ongoing_amt`, `chronic_ongoing_amt_renew` | Per day, surgery, chronic conditions | Not compared. Shown on the case only (Q3a) |
 | `deduct_amt`, `deduct_amt_vis`, `deduct_amt_day`, `copay_amt_yr` | Amounts that the member pays | Not compared |
 
@@ -211,7 +212,7 @@ When the person saves, the system records the choice with the person, the date a
 | Q3 | Does `null` mean "no limit"? | IAS | Decided 2026-10-26: yes. If a field has no value, it is skipped |
 | Q3a | Do the per-day, surgery and chronic amounts (`amt_day`, `amt_sur`, `chronic_ongoing_amt*`) need comparing, and how? | Owner | Decided 2026-10-26: not compared, shown on the case only. Deductible and co-pay amounts are ignored |
 | Q4 | If there are several plans, which entry of `results[]` applies? | IAS | Decided 2026-10-26: the entry with the same `plan_id` and `rev_no` as the member's plan |
-| Q5 | Does the balance include the claim being checked? | IAS | Decided 2026-10-26: no. It is the remaining balance per member plan, so each voucher is compared with it |
+| Q5 | Does the balance include the claim being checked? | IAS | Decided 2026-10-26: no. It is the remaining balance per member plan, so each voucher is compared with it. **Open again 2026-12-30**: for `AYA-CL-26043392` IAS lists only this claim, but the balance is lower by its amount and one visit. Ask IAS |
 | Q6 | Which roles can choose the head, correct the amount and bypass the balance finding? | Owner | Decided 2026-10-26: the reviewer roles that use preparation review today, with a reason each time |
 | Q7 | Does a balance finding ever email the customer? | Owner | Decided 2026-10-26: no. The team is emailed, and a person decides |
 | Q8 | Is `holdUnsureBenefit` on for the email flow too? | Owner | Decided 2026-10-26: yes, one switch for both flows |

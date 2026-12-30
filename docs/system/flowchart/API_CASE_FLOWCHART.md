@@ -2,7 +2,7 @@
 
 This chart shows how an API case moves from the IAS claim list to the IAS revision. It shows the pipeline jobs in order, the stops where a person decides, and the emails that go out. The source is `src/ulink-api/modules/pipeline/service.js` (`API_STEPS`) and the input and output statuses of each `api-*` job.
 
-Last checked against the code: 2026-12-29. Published copy: https://claude.ai/artifact/6wQz6VycRj8e3TgdbvYWWg (private, republish it from this file after each change).
+Last checked against the code: 2026-12-30. Published copy: https://claude.ai/artifact/6wQz6VycRj8e3TgdbvYWWg (private, republish it from this file after each change).
 
 Image: [API_CASE_FLOWCHART.svg](API_CASE_FLOWCHART.svg). A Claude Code hook renders it from the chart below after each save of this file (`.claude/hooks/render-api-flowchart.sh`, which also renders `EMAIL_CASE_FLOWCHART.md`). If you edit the file outside Claude Code, run `.claude/hooks/render-api-flowchart.sh --all`.
 
@@ -15,7 +15,7 @@ This part is for business users. The chart below has the detail.
 1. A member's claim is already in IAS. Every run, the system takes the new claims from the IAS claim list.
 2. The system downloads the claim's documents from the IAS console. If there are none after 2 hours, the system writes a request to the member. A person reads it and releases it, and then the member gets it.
 3. The AI reads every page. After a reply with documents, it reads only the new pages and adds them to the claim.
-4. The system checks the member in IAS: the member, the claimant name, the policy, the coverage, the bank details and the balance. If something does not match, a person checks the case.
+4. The system checks the member in IAS: the member, the claimant name, the policy, the coverage, the bank details and the balance (the amount, and for Vision also the visits left this year). If something does not match, a person checks the case.
 5. The system checks that every required document is there. If documents are missing, the system holds the request with the list as a draft. A person reads it on the case page and releases it. Then the member gets the email, and the claim goes on to IAS as suspended. If a person must check the documents first, the same stop also shows the claim preparation findings (diagnosis code, voucher benefits, vitamins), so the person decides both on one page and saves once. When the member replies with the documents, the system takes them as an upload and checks the case again.
 6. The system sends any new documents to the IAS console.
 7. The system prepares the claim and revises it in IAS. Missing documents do not stop this step: the claim waits in IAS as suspended until the documents come.
@@ -148,3 +148,7 @@ flowchart TD
 - While the mailbox is on, member reply intake (`api-reply-intake`) reads the member's email replies at the case-page upload statuses. It reads only replies that came after the first released request to the member (`MISSING_DOCUMENTS`). A reply with new files is taken as a case-page upload, but it waits for the normal pipeline run, not the review lane. A reply with no new file holds the missing documents list again at `API_REQUEST_REVIEW`. If the upload refuses the files (wrong type, more than 10 files, more than 20 MB), the case keeps waiting and the team gets an email. When the mailbox is off or not set up, the step is skipped. While email cases are off, the API pipeline also reads the mailbox (`api-mailbox-replies`, replies-only, under the `email-intake` lock) before this step. It stores only replies that join an API case. Every other email stays for the email pipeline.
 - The claim approval job (`/api/jobs/ias-claim-approval/run`) is not part of the pipelines: crontab calls it. It asks IAS Get Claim Status for each non-STP claim that waits for JD3. When the claim has its settlement row (`CL_STATUS_FC` with a CSR file), the job saves `PAY_AMT` and `REJ_AMT` on the case. A rejection is `REJ_AMT` above zero. The job counts the row only 5 minutes after IAS made it (`CRT_DATETIME`), so a JD3 correction is read first. If JD3 sets the claim back to pending, the old settlement row no longer counts: the latest status must be `CL_STATUS_FC`, with a CSR file made since then. It then downloads the CSR and emails it to the customer, a full rejection (paid 0) too. IAS also emails the CSR, so the customer can get it twice: ULINK asked for its own email (owner, 2026-12-21).
 - When a job fails because IAS, the console or LM Studio does not answer, the case keeps its status. The next pipeline run tries again.
+
+## Close case
+
+A person can close a stuck case on the case page, with a reason (*Close case*, 2026-12-30). A stuck case waits for a person or the customer, or it failed, or it did not move for longer than the pipeline alert limit in *System settings*. A case that waits for IAS or the console cannot be closed, because the system checks it every run. While a job runs, the close is refused. The case goes to `API_CLOSED`. No job moves it and it sends no more emails. Its claim in IAS does not change. *Reopen case* puts it back at the status where it was closed.

@@ -11,7 +11,6 @@ Meeting Note STP 2026-12-07
 
 Meeting Note STP 2026-12-11
 2. check more on myanmar language OCR
-
 6. policy contract document to be check & apply into AI knowledge RAG
 7. user selected the plan, benefit (but still stucl on the same pipeline entry)
 
