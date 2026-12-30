@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { getApprovals, getCaseOverview, getReviewQueue, getReviewed, listCases } from '../api/casesApi';
+import { getApprovals, getCaseOverview, getCompanies, getReviewQueue, getReviewed, listCases } from '../api/casesApi';
 import type { CaseListQuery } from '../types/case';
 import type { Source } from '../types/pipeline';
 
@@ -19,8 +19,13 @@ export function useCases(query: CaseListQuery = {}) {
 }
 
 /** Dashboard numbers for the Overview page. */
-export function useCaseOverview(source?: Source) {
-  return useQuery({ queryKey: ['cases-overview', source ?? 'all'], queryFn: () => getCaseOverview(source) });
+export function useCaseOverview(source?: Source, company?: string) {
+  return useQuery({ queryKey: ['cases-overview', source ?? 'all', company ?? ''], queryFn: () => getCaseOverview(source, company) });
+}
+
+/** The companies of the company filter (Overview, Cases). */
+export function useCompanies(source?: Source) {
+  return useQuery({ queryKey: ['companies', source ?? 'all'], queryFn: () => getCompanies(source), staleTime: 60_000, placeholderData: keepPreviousData });
 }
 
 /** The Review Queue; without a source, both workflows (the sidebar count). */

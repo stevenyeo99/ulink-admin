@@ -14,7 +14,7 @@ jest.mock('../db/models', () => {
 
 const { Op } = require('sequelize');
 const { Case } = require('../db/models');
-const { listCases, getOverview, getApprovals, getReviewQueue } = require('../controllers/cases/casesController');
+const { listCases, getOverview, getCompanies, getApprovals, getReviewQueue } = require('../controllers/cases/casesController');
 
 const call = async (handler, query) => {
   const res = { status: jest.fn(() => res), json: jest.fn() };
@@ -53,6 +53,25 @@ it('searches the company name the list shows, and returns it with the claimant',
   expect(body.cases[0]).toMatchObject(names);
   const shown = lastQuery().attributes.find((a) => a[1] === 'company')[0].val;
   expect(lastQuery().where[Op.or][6].val).toBe(`${shown} ILIKE '%AYAS%'`);
+});
+
+it('filters the list and the overview by one company, quoted, and keeps the default "stopped" rule', async () => {
+  await call(listCases, { company: "O'Neil  Co" });
+  const and = lastQuery().where[Op.and];
+  expect(and).toHaveLength(2);
+  expect(and[0].val).toContain("REGEXP_REPLACE('O''Neil  Co'");
+
+  Case.findAll.mockResolvedValue([]);
+  await call(getOverview, { source: 'API', company: 'AYAS' });
+  const wheres = [...Case.findAll.mock.calls, ...Case.count.mock.calls].map(([query]) => query.where);
+  expect(wheres).toHaveLength(3); // the cards, the chart and received today
+  for (const where of wheres) expect(where[Op.and][0].val).toContain("REGEXP_REPLACE('AYAS'");
+});
+
+it('lists the companies A to Z, AYAS first, without cases that have none', async () => {
+  Case.findAll.mockResolvedValueOnce([{ company: 'Zeta' }, { company: null }, { company: 'AYAS' }, { company: 'ABC Co\n' }]);
+  expect((await call(getCompanies, {})).body).toEqual({ companies: ['AYAS', 'ABC Co', 'Zeta'] });
+  expect((await call(getCompanies, { source: 'x' })).status).toBe(400);
 });
 
 it('sorts by an allowed column only, newest first by default', async () => {

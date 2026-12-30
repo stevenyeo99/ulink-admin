@@ -35,8 +35,14 @@ export function getApprovals(source?: Source, q?: string): Promise<ApprovalsResp
   return request<ApprovalsResponse>(`/api/cases/approvals${listQuery(source, q)}`);
 }
 
-export function getCaseOverview(source?: Source): Promise<CaseOverview> {
-  return request<CaseOverview>(`/api/cases/overview${source ? `?source=${source}` : ''}`);
+export function getCaseOverview(source?: Source, company?: string): Promise<CaseOverview> {
+  const qs = new URLSearchParams({ ...(source ? { source } : {}), ...(company ? { company } : {}) }).toString();
+  return request<CaseOverview>(`/api/cases/overview${qs ? `?${qs}` : ''}`);
+}
+
+/** Every company that has a case (the company filter); AYAS = individual policies. */
+export function getCompanies(source?: Source): Promise<{ companies: string[] }> {
+  return request(`/api/cases/companies${listQuery(source)}`);
 }
 
 export function getCaseStatuses(): Promise<CaseStatusCatalog> {

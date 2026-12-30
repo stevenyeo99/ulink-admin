@@ -195,7 +195,7 @@ export function ReviewWorkspacePage() {
           </Link>
           <h2 className="text-base font-semibold text-slate-900">{caseRecord.tpaCaseNumber ?? caseRecord.claimNo ?? id.slice(0, 8)}</h2>
           <span className="text-sm text-slate-600">
-            {[fields.claimant?.claimant_name, fields.claim?.total_claim_amount != null ? `${Number(fields.claim.total_claim_amount).toLocaleString('en-US')} MMK` : null].filter(Boolean).join(' · ')}
+            {[caseRecord.company, fields.claimant?.claimant_name, fields.claim?.total_claim_amount != null ? `${Number(fields.claim.total_claim_amount).toLocaleString('en-US')} MMK` : null].filter(Boolean).join(' · ')}
           </span>
           <CaseStatusPill status={caseRecord.currentStatus} />
           <span className={unsureCount ? 'text-sm font-medium text-amber-700' : 'text-sm text-slate-500'}>

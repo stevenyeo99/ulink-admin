@@ -6,6 +6,7 @@ import { useCases } from '../hooks/useCases';
 import { useCaseStatuses } from '../hooks/useCaseStatuses';
 import { caseColumns } from '../components/cases/caseColumns';
 import { Button } from '../components/common/Button';
+import { CompanySelect } from '../components/common/CompanySelect';
 import { SourceTabs } from '../components/common/SourceTabs';
 import { pickView, sourceOf, viewParam, useEnabledSources } from '../hooks/useSource';
 import { DataTable, type SortState } from '../components/common/DataTable';
@@ -28,6 +29,7 @@ export function CasesPage() {
   const group = params.get('group') ?? '';
   const moduleId = params.get('module') ?? '';
   const q = params.get('q') ?? '';
+  const company = params.get('company') ?? '';
   const sort: SortState = {
     key: params.get('sort') ?? 'updatedAt',
     dir: params.get('dir') === 'asc' ? 'asc' : 'desc',
@@ -60,6 +62,7 @@ export function CasesPage() {
     group: group || undefined,
     module: moduleId || undefined,
     q: q || undefined,
+    company: company || undefined,
     sort: sort.key as CaseListQuery['sort'],
     dir: sort.dir,
     limit: PAGE_SIZE,
@@ -71,7 +74,7 @@ export function CasesPage() {
 
   const columns = caseColumns(source, (status) => moduleLabel(info(status).module));
 
-  const filtered = Boolean(group || moduleId || q);
+  const filtered = Boolean(group || moduleId || q || company);
 
   return (
     <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto px-4 py-6 sm:px-6">
@@ -95,6 +98,7 @@ export function CasesPage() {
             className="w-full rounded-full border border-slate-900/10 bg-white/80 py-2 pl-9 pr-4 text-sm text-slate-800 placeholder:text-slate-400 focus:border-ulink-teal focus:outline-none focus:ring-2 focus:ring-ulink-teal/30"
           />
         </label>
+        <CompanySelect source={sourceOf(source)} value={company} onChange={(of) => update({ company: of })} />
         <label>
           <span className="sr-only">Step</span>
           <select
@@ -142,7 +146,7 @@ export function CasesPage() {
         onPageChange={(next) => update({ page: next > 0 ? String(next) : '' }, true)}
         isLoading={isLoading || isFetching}
         isError={isError}
-        emptyText={filtered ? 'No cases match these filters. Clear the search or pick "Stopped".' : 'No stopped cases. Cases the pipeline is still moving are under "In progress".'}
+        emptyText={filtered ? 'No cases match these filters. Clear the search, pick "All companies" or "Stopped".' : 'No stopped cases. Cases the pipeline is still moving are under "In progress".'}
       />
     </div>
   );

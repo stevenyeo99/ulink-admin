@@ -1,6 +1,6 @@
 const express = require('express');
 const { requireRole } = require('../modules/auth/auth');
-const { getCaseStatuses, getOverview, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, retryCase, releaseMissingDocuments, uploadCaseDocuments } = require('../controllers/cases/casesController');
+const { getCaseStatuses, getOverview, getCompanies, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, retryCase, releaseMissingDocuments, uploadCaseDocuments } = require('../controllers/cases/casesController');
 const { createCorrection, createCorrections, createConfirmation, trustCorrection } = require('../controllers/cases/correctionsController');
 const { claim, release } = require('../controllers/cases/claimController');
 const { requestInformation, markRequestDone, getEmailDraft } = require('../controllers/cases/requestsController');
@@ -42,7 +42,11 @@ const router = express.Router();
  *       - name: q
  *         in: query
  *         schema: { type: string }
- *         description: Search claim no., TPA case number, case id, claimant name or NRC / passport (Email and API cases).
+ *         description: Search claim no., TPA case number, case id, company, claimant name or NRC / passport (Email and API cases).
+ *       - name: company
+ *         in: query
+ *         schema: { type: string }
+ *         description: One company's cases, a name from GET /api/cases/companies (capitals and spaces do not count).
  *       - name: sort
  *         in: query
  *         schema: { type: string, enum: [updatedAt, createdAt, claimNo, status], default: updatedAt }
@@ -93,6 +97,7 @@ router.get('/statuses', getCaseStatuses);
  *         description: "{ total, newToday, groups: { groupId: n }, days: [{ day, stp, approval, incomplete, processing }] }"
  */
 router.get('/overview', getOverview);
+router.get('/companies', getCompanies);
 
 /**
  * @openapi

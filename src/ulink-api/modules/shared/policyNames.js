@@ -13,8 +13,15 @@ const holderType = value('ias_member_info_response', 'api-member-verification', 
 
 const COMPANY_SQL = `(CASE WHEN (${holderType}) = 'POHO_TYPE_I' THEN 'AYAS' ELSE ${onForm('policy,company_name')} END)`;
 
+// One company for the filter: the names on claim forms differ in capitals and spaces, not more is joined.
+// ponytail: worked out from the JSON of every case on each request; a stored column when there are many thousands.
+const keyOf = (sql) => `UPPER(TRIM(REGEXP_REPLACE(${sql}, '\\s+', ' ', 'g')))`;
+const COMPANY_KEY_SQL = keyOf(COMPANY_SQL);
+// quoted: the company chosen, already escaped as an SQL text.
+const companyIs = (quoted) => literal(`${COMPANY_KEY_SQL} = ${keyOf(quoted)}`);
+
 // For a Case query's attributes, and the two values of a row it read.
 const POLICY_NAME_ATTRIBUTES = [[literal(COMPANY_SQL), 'company'], [literal(`(${onForm('claimant,claimant_name')})`), 'claimant']];
 const policyNames = (row) => ({ company: row.dataValues?.company ?? null, claimant: row.dataValues?.claimant ?? null });
 
-module.exports = { COMPANY_SQL, POLICY_NAME_ATTRIBUTES, policyNames };
+module.exports = { COMPANY_SQL, COMPANY_KEY_SQL, companyIs, POLICY_NAME_ATTRIBUTES, policyNames };

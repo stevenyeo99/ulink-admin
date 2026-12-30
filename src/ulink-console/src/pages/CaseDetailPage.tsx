@@ -51,13 +51,13 @@ function Section({ title, children, className }: { title: string; children: Reac
   );
 }
 
-// The case at a glance (SYSTEM_4 E4-21): who claims, which benefit(s), how much — each only once known.
+// The case at a glance (SYSTEM_4 E4-21): the company, who claims, which benefit(s), how much — each only once known.
 function caseFacts(c: CaseDetail): string[] {
   const fields = (c.extractedFields ?? {}) as { claimant?: { claimant_name?: string | null }; claim?: { total_claim_amount?: number | null } };
   const name = fields.claimant?.claimant_name;
   const benefits = [...new Set((c.claimPrepMeta?.lines ?? []).map((l) => l.pick?.benefitType).filter((b): b is string => typeof b === 'string'))];
   const amount = fields.claim?.total_claim_amount;
-  return [name, benefits.join(', '), amount != null ? `${Number(amount).toLocaleString('en-US')} MMK` : null].filter((f): f is string => Boolean(f));
+  return [c.company, name, benefits.join(', '), amount != null ? `${Number(amount).toLocaleString('en-US')} MMK` : null].filter((f): f is string => Boolean(f));
 }
 
 // "Next": what has to happen to this case and who does it — amber when a person has to act, grey otherwise.

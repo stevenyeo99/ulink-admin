@@ -28,6 +28,7 @@ export interface CaseListQuery {
   group?: string;
   module?: string;
   q?: string;
+  company?: string;
   sort?: 'updatedAt' | 'createdAt' | 'claimNo' | 'status';
   dir?: 'asc' | 'desc';
   limit?: number;
@@ -256,7 +257,7 @@ export interface EmailThread {
   EmailMessages: EmailMessage[];
 }
 
-export interface CaseDetail {
+export interface CaseDetail extends PolicyNames {
   id: string;
   currentStatus: string;
   /** Set while the review lane checks the case again after a person's decision (SYSTEM_5): read-only meanwhile. */

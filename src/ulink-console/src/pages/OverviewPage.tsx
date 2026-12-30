@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import type { OutcomeDay } from '../types/case';
 import { useCaseOverview } from '../hooks/useCases';
 import { useCaseStatuses } from '../hooks/useCaseStatuses';
+import { CompanySelect } from '../components/common/CompanySelect';
 import { SourceTabs } from '../components/common/SourceTabs';
 import { pickSource, useEnabledSources } from '../hooks/useSource';
 import { PipelineHealth } from '../components/common/PipelineHealth';
@@ -20,20 +21,24 @@ const CARD_ORDER = ['needs_review', 'waiting_customer', 'in_progress', 'done', '
 export function OverviewPage() {
   const [params, setParams] = useSearchParams();
   const source = pickSource(params.get('source'), useEnabledSources());
+  // One company's numbers; kept in the URL, so one company's dashboard can be bookmarked, and on the other flow's tab.
+  const company = params.get('company') ?? '';
+  const view = (next: string, of: string) => setParams({ ...(next === 'API' ? { source: 'api' } : {}), ...(of ? { company: of } : {}) }, { replace: true });
   const { data: catalog } = useCaseStatuses();
-  const { data, isLoading, isError } = useCaseOverview(source);
+  const { data, isLoading, isError } = useCaseOverview(source, company || undefined);
 
   const casesLink = (filters: Record<string, string>) => {
     // The Overview is per flow; the Cases list it opens shows that flow (its own default is All).
-    const qs = new URLSearchParams({ source: source === 'API' ? 'api' : 'email', ...filters });
+    const qs = new URLSearchParams({ source: source === 'API' ? 'api' : 'email', ...(company ? { company } : {}), ...filters });
     return `/cases?${qs}`;
   };
   const groups = CARD_ORDER.map((id) => catalog?.groups.find((g) => g.id === id)).filter((g) => g !== undefined);
 
   return (
     <div className="mx-auto h-full w-full max-w-6xl overflow-y-auto px-4 py-6 sm:px-6">
-      <div className="mb-5">
-        <SourceTabs source={source} onChange={(next) => setParams(next === 'API' ? { source: 'api' } : {}, { replace: true })} />
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <SourceTabs source={source} onChange={(next) => view(next, company)} />
+        <CompanySelect source={source} value={company} onChange={(of) => view(source, of)} />
       </div>
 
       <PipelineHealth source={source} />

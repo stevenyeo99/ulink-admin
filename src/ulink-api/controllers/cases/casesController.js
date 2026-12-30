@@ -24,7 +24,7 @@ const { uploadDocuments, UploadRefused } = require('../../modules/case-upload/up
 const { correctionsInfo } = require('./correctionsController');
 const { reasonLongEnough, REASON_TOO_SHORT } = require('../../modules/ai-feedback/corrections');
 const { claimView, activeClaims, endClaim } = require('../../modules/case-claim/claim');
-const { COMPANY_SQL, POLICY_NAME_ATTRIBUTES, policyNames } = require('../../modules/shared/policyNames');
+const { COMPANY_SQL, COMPANY_KEY_SQL, companyIs, POLICY_NAME_ATTRIBUTES, policyNames } = require('../../modules/shared/policyNames');
 const { workingDaysSince } = require('../../modules/shared/workingDays');
 const { getSettings, lastReadSettings } = require('../../modules/settings/settings');
 const { CaseClaim } = require('../../db/models');
@@ -236,14 +236,14 @@ async function reviewQueueItems(source, q = '') {
 
 /**
  * GET /api/cases/overview — the dashboard's numbers: cases per group (who acts next), and how many
- * arrived today (Myanmar time, the same day boundary IAS uses). Optional ?source=.
+ * arrived today (Myanmar time, the same day boundary IAS uses). Optional ?source= and ?company= (getCompanies).
  */
 async function getOverview(req, res) {
   const source = req.query.source ? String(req.query.source).toUpperCase() : null;
   if (source && !CASE_SOURCES.includes(source)) {
     return res.status(400).json({ error: { message: `Unknown source filter: ${req.query.source}. Must be one of: ${CASE_SOURCES.join(', ')}`, status: 400 } });
   }
-  const where = source ? { source } : {};
+  const where = { ...(source ? { source } : {}), ...ofCompany(req) };
 
   const rows = await Case.findAll({
     where,
@@ -264,6 +264,31 @@ async function getOverview(req, res) {
     groups[info.group] += count;
   }
   res.json({ total, newToday, groups, days: await outcomesByDay(where) });
+}
+
+// ?company= — one company's cases, by the name the lists show (modules/shared/policyNames.js).
+function ofCompany(req) {
+  const company = req.query.company ? String(req.query.company).trim() : '';
+  return company ? { [Op.and]: [companyIs(sequelize.escape(company))] } : {};
+}
+
+/**
+ * GET /api/cases/companies — every company that has a case, A to Z, AYAS (individual policies) first: the company
+ * filter of the Overview and the Cases page. Optional ?source=.
+ */
+async function getCompanies(req, res) {
+  const source = req.query.source ? String(req.query.source).toUpperCase() : null;
+  if (source && !CASE_SOURCES.includes(source)) {
+    return res.status(400).json({ error: { message: `Unknown source filter: ${req.query.source}. Must be one of: ${CASE_SOURCES.join(', ')}`, status: 400 } });
+  }
+  const rows = await Case.findAll({
+    where: source ? { source } : {},
+    attributes: [[literal(`MODE() WITHIN GROUP (ORDER BY TRIM(${COMPANY_SQL}))`), 'company']], // its most common spelling
+    group: [literal(COMPANY_KEY_SQL)],
+    raw: true,
+  });
+  const names = rows.map((r) => r.company?.trim()).filter(Boolean);
+  res.json({ companies: names.sort((a, b) => (b === 'AYAS') - (a === 'AYAS') || a.localeCompare(b)) });
 }
 
 const TREND_DAYS = 14;
@@ -355,7 +380,7 @@ async function listCases(req, res) {
   if (group) narrow(codesInGroup(group));
   if (moduleId) narrow(KNOWN_STATUSES.filter((c) => CASE_STATUSES[c].module === moduleId));
 
-  const where = {};
+  const where = ofCompany(req);
   if (codes) where.currentStatus = codes;
   if (source) where.source = source;
 
@@ -368,7 +393,7 @@ async function listCases(req, res) {
   const staleSince = (caseSource) => new Date(Date.now() - (caseSource === 'EMAIL' ? pipelineStaleMinutesEmail : pipelineStaleMinutesApi) * 60000);
   const isStuck = (row) => moving.includes(row.currentStatus) && new Date(row.updatedAt) < staleSince(row.source);
   if (!group && !statuses && !q) {
-    where[Op.and] = [{
+    where[Op.and] = [...(where[Op.and] || []), {
       [Op.or]: [
         { currentStatus: { [Op.notIn]: moving } },
         ...CASE_SOURCES.map((s) => ({ currentStatus: moving, source: s, updatedAt: { [Op.lt]: staleSince(s) } })),
@@ -409,6 +434,7 @@ async function listCases(req, res) {
  */
 async function getCase(req, res) {
   const caseRecord = await Case.findByPk(req.params.id, {
+    attributes: { include: POLICY_NAME_ATTRIBUTES }, // the page shows the company
     include: [{ model: EmailThread, include: [{ model: EmailMessage, include: [EmailAttachment] }] }],
     order: [[EmailThread, EmailMessage, 'receivedAt', 'ASC']],
   });
@@ -820,4 +846,4 @@ async function uploadCaseDocuments(req, res) {
   }
 }
 
-module.exports = { retryCase, sendReleasedEmailNow, requiredComment, getCaseStatuses, getOverview, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, releaseMissingDocuments, uploadCaseDocuments, OVERRIDE_TARGETS, REVIEWABLE_STATUSES };
+module.exports = { retryCase, sendReleasedEmailNow, requiredComment, getCaseStatuses, getOverview, getCompanies, getReviewQueue, getNextCase, getApprovals, listCases, getCase, getTimeline, getLlmCalls, getAttachment, getDocument, overrideCase, resetCase, releaseMissingDocuments, uploadCaseDocuments, OVERRIDE_TARGETS, REVIEWABLE_STATUSES };
