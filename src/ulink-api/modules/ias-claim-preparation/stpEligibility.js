@@ -22,7 +22,7 @@ const amount = (n) => Number(n).toLocaleString('en-US');
  *
  * Returns { isStp, source, currency, diagCode, benefits: [{ benefitType, total, allowed, limit }], reasons }.
  */
-function evaluateStp({ rules, blockedDiagnoses, blockedBenefits = [], blockOnReviewPoints = false, blockVitamins = false }, { source, currency, lines, diagCode, openReviewPoints = [], vitaminVouchers = [], balanceBypassed = false, checksOff = [], exclusionLetThrough = false, sameDateLetThrough = false, contractExclusionLetThrough = false, diagnosisFromMedicalRecord = false }) {
+function evaluateStp({ rules, blockedDiagnoses, blockedBenefits = [], blockOnReviewPoints = false, blockVitamins = false }, { source, currency, lines, diagCode, openReviewPoints = [], vitaminVouchers = [], balanceBypassed = false, checksOff = [], exclusionLetThrough = false, sameDateLetThrough = false, contractExclusionLetThrough = false, diagnosisFromMedicalRecord = false, formDiagCode = null, diagnosisConflict = false }) {
   const reasons = [];
   const totals = new Map();
   for (const { benefitType, subtotal } of lines) {
@@ -52,12 +52,17 @@ function evaluateStp({ rules, blockedDiagnoses, blockedBenefits = [], blockOnRev
     if (hit) reasons.push(`Voucher ${i + 1} is ${benefitType}/${benefitHead}, which is on the never-STP list${hit.note ? ` (${hit.note})` : ''}.`);
   });
 
-  const blocked = diagCode && blockedDiagnoses.find((d) => diagCode.toUpperCase().startsWith(d.codePrefix.toUpperCase()));
-  if (blocked) reasons.push(`Diagnosis ${diagCode} is on the never-STP list (${blocked.codePrefix}${blocked.note ? `: ${blocked.note}` : ''}).`);
+  // The claim form's own code counts too when the doctor's note gave another one (formDiagCode).
+  const onList = (code) => code && blockedDiagnoses.find((d) => code.toUpperCase().startsWith(d.codePrefix.toUpperCase()));
+  const blockedCode = [diagCode, formDiagCode].find(onList);
+  const blocked = onList(blockedCode);
+  if (blocked) reasons.push(`Diagnosis ${blockedCode}${blockedCode === diagCode ? '' : ' of the claim form'} is on the never-STP list (${blocked.codePrefix}${blocked.note ? `: ${blocked.note}` : ''}).`);
 
-  // A code the AI took from the doctor's note because the claim form gave none (UAT AYA-CL-26035164, owner 2026-11-11):
+  if (diagnosisConflict) reasons.push(`The claim form gives another diagnosis (${formDiagCode}) than the doctor's note (${diagCode}) — a person approves.`);
+
+  // A code the AI took from the doctor's note (UAT AYA-CL-26035164, owner 2026-11-11 and 2026-12-30: note first):
   // it does not block STP (an unsure one already stops the case for a person), but the STP line says where it came from.
-  const notes = diagnosisFromMedicalRecord ? [`Diagnosis ${diagCode} was taken from the doctor's note, because the claim form gave no clear diagnosis.`] : [];
+  const notes = diagnosisFromMedicalRecord ? [`Diagnosis ${diagCode} was taken from the doctor's note.`] : [];
 
   if (blockVitamins && vitaminVouchers.length) {
     reasons.push(`Vitamins / supplements on voucher${vitaminVouchers.length > 1 ? 's' : ''} ${vitaminVouchers.join(', ')} — a person approves.`);

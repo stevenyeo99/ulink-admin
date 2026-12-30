@@ -193,7 +193,7 @@ export interface ManualRejection {
 export interface ClaimPrepMeta {
   // reason: the AI's own words; chosen: a person chose it (API_PREPARATION_REVIEW); aiPick: then the AI's own pick (null:
   // none), absent on a claim prepared before it was kept.
-  diagnosis: ClaimPickMeta & { text: string | null; reason?: string | null; chosen?: { by: string; comment: string }; aiPick?: ClaimPickMeta['pick'] };
+  diagnosis: ClaimPickMeta & { text: string | null; reason?: string | null; chosen?: { by: string; comment: string }; aiPick?: ClaimPickMeta['pick']; doctorNote?: string | null; fromMedicalRecord?: { searchedAs: string; formCode?: string; otherFormPick?: DiagnosisCandidate } };
   lines: (ClaimPickMeta & {
     voucherType: string | null;
     subtotal: number | null;

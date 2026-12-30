@@ -2,8 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const { synthesizeJson } = require('../claim-recognition/llmClient');
 const { findCandidates, findByCode } = require('../icd10/lookup');
+const logger = require('../../utils/logger');
 
 const SYSTEM_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'diagnosis-pick.md'), 'utf8');
+const SUGGEST_PROMPT = fs.readFileSync(path.join(__dirname, 'prompts', 'diagnosis-suggest.md'), 'utf8');
 
 const SCHEMA = {
   type: 'object',
@@ -16,6 +18,12 @@ const SCHEMA = {
     // the pick never depends on it, and null is fine.
     reason: { type: ['string', 'null'] },
   },
+};
+
+const SUGGEST_SCHEMA = {
+  type: 'object',
+  required: ['codes'],
+  properties: { codes: { type: 'array', items: { type: 'string' }, maxItems: 3 } },
 };
 
 // Below this, treat the pick as "didn't really find one" and fall back to
@@ -33,7 +41,23 @@ const CONFIDENCE_THRESHOLD = 0.5;
 // show this was a fallback, not a real AI pick — never silently presented as confident.
 const DEFAULT_DIAGNOSIS = { diagCode: 'R69', diagDesc: 'Unknown and unspecified causes of morbidity' };
 
+// The codes the AI names from its own knowledge that are in the IAS list, with the list's description (owner,
+// 2026-12-30). A code not in the list is dropped; a failed call is no suggestion.
+async function suggestedCandidates(freeText) {
+  try {
+    const { codes } = await synthesizeJson({ systemPrompt: SUGGEST_PROMPT, userText: freeText, jsonSchema: SUGGEST_SCHEMA });
+    const named = (Array.isArray(codes) ? codes : []).filter((code) => typeof code === 'string').map((code) => code.trim().toUpperCase()).filter(Boolean);
+    return (await Promise.all([...new Set(named)].slice(0, 3).map((code) => findByCode(code)))).filter(Boolean);
+  } catch (error) {
+    logger.warn(`The AI's own ICD-10 codes failed, the code search is used: ${error.message}`);
+    return [];
+  }
+}
+
 /**
+ * First the codes the AI names itself (suggestedCandidates): it then picks among them by the IAS description, so a code
+ * it remembered wrongly is not taken. None in the list, or none that fits: the search below, as before.
+ *
  * ICD-10 vector RAG (modules/icd10/lookup.js) supplies candidates; this adds the missing
  * "pick the single best one" step on top. `pick` falls back to DEFAULT_DIAGNOSIS (never a
  * fabricated *specific* code, just the standard "unspecified" one) if there's no free text,
@@ -51,6 +75,12 @@ const DEFAULT_DIAGNOSIS = { diagCode: 'R69', diagDesc: 'Unknown and unspecified 
 async function pickDiagnosis(freeText, { searchText } = {}) {
   if (!freeText || !freeText.trim()) return { pick: DEFAULT_DIAGNOSIS, defaulted: true, confidence: null, reason: null, candidates: [] };
 
+  const suggested = await suggestedCandidates(freeText);
+  if (suggested.length) {
+    const result = await askAi(freeText, suggested, ['Candidates (codes named for this text, with the description from the official list):']);
+    if (!result.defaulted) return { ...result, suggested: true };
+  }
+
   const candidates = await findCandidates(searchText?.trim() || freeText, { topK: 5 });
   if (candidates.length === 0) return { pick: DEFAULT_DIAGNOSIS, defaulted: true, confidence: null, reason: null, candidates: [] };
   return askAi(freeText, candidates, ['Candidates (nearest by vector similarity, not guaranteed correct):']);
@@ -66,7 +96,8 @@ async function askAi(freeText, candidates, heading) {
   ].join('\n');
 
   const result = await synthesizeJson({ systemPrompt: SYSTEM_PROMPT, userText, jsonSchema: SCHEMA });
-  const confidentPick = result.diagCode && result.confidence >= CONFIDENCE_THRESHOLD;
+  // The default code is no diagnosis, however sure the AI is of it.
+  const confidentPick = result.diagCode && result.diagCode !== DEFAULT_DIAGNOSIS.diagCode && result.confidence >= CONFIDENCE_THRESHOLD;
 
   return {
     pick: confidentPick ? { diagCode: result.diagCode, diagDesc: result.diagDesc } : DEFAULT_DIAGNOSIS,

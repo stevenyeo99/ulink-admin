@@ -79,6 +79,14 @@ describe('the merge', () => {
     expect([changed, differences]).toEqual([['medical_record.date'], []]);
   });
 
+  it("a new note's date brings its own diagnosis text; without a new date, or a text on the page, the old one stays", () => {
+    const note = (over) => reading('consultation_note', { medical_record: { present: true, date: '2026-10-10', diagnosis_or_treatment: 'Conjunctivitis', ...over } });
+    const text = (read) => merge(claim(), read, ['TREATMENT_DATE_INCONSISTENT']).fields.medical_record.diagnosis_or_treatment;
+    expect(text(note())).toBe('Conjunctivitis');
+    expect(text(note({ diagnosis_or_treatment: null }))).toBe('Myopia');
+    expect(text(note({ date: '2026-10-08' }))).toBe('Myopia');
+  });
+
   it('a value nobody asked for, or one a person corrected, is kept and the difference listed', () => {
     const read = reading('consultation_note', { medical_record: { present: true, date: '2026-10-12' } });
     expect(merge(claim(), read).differences).toMatchObject([{ item: 'medical_record.date', kept: '2026-10-08', read: '2026-10-12', page: PAGE }]);

@@ -61,7 +61,15 @@ it("a code taken from the doctor's note does not block STP, but the result says 
   expect(decide({ lines, diagCode: 'R50.9', diagnosisFromMedicalRecord: true })).toMatchObject({
     isStp: true,
     reasons: [],
-    notes: ["Diagnosis R50.9 was taken from the doctor's note, because the claim form gave no clear diagnosis."],
+    notes: ["Diagnosis R50.9 was taken from the doctor's note."],
   });
   expect(decide({ lines, diagCode: 'R50.9' }).notes).toEqual([]);
+});
+
+it("the claim form's code still counts when the doctor's note gave another one", () => {
+  const lines = [{ benefitType: 'OP', subtotal: 1000 }];
+  expect(decide({ lines, diagCode: 'R50.9', formDiagCode: 'C50.9' }).reasons[0]).toContain('Diagnosis C50.9 of the claim form is on the never-STP list');
+  expect(decide({ lines, diagCode: 'R50.9', formDiagCode: 'J06.9', diagnosisConflict: true }).reasons)
+    .toEqual(["The claim form gives another diagnosis (J06.9) than the doctor's note (R50.9) — a person approves."]);
+  expect(decide({ lines, diagCode: 'J06.9', formDiagCode: 'J06.0' }).isStp).toBe(true);
 });

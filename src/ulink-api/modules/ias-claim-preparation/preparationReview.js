@@ -5,11 +5,12 @@
 
 const unsure = (confidence, threshold) => typeof confidence === 'number' && confidence <= threshold;
 
-// The default code (R69), or the pick at or below the threshold. A code a person chose is decided, and so is a code a
+// The default code (R69), the pick at or below the threshold, or a code from the doctor's note when the claim form
+// clearly gives one of another category (fromMedicalRecord.otherFormPick). A code a person chose is decided, and so is a code a
 // ULINK rule set from the benefit (diagnosisRules.js, rule.set).
 function diagnosisUnsure(diagnosis, threshold) {
   if (!diagnosis || diagnosis.chosen || diagnosis.rule?.set) return false;
-  return Boolean(diagnosis.defaulted) || unsure(diagnosis.confidence, threshold);
+  return Boolean(diagnosis.defaulted) || Boolean(diagnosis.fromMedicalRecord?.otherFormPick) || unsure(diagnosis.confidence, threshold);
 }
 
 // No benefit, no head where the member's plan has heads for that type, or the pick at or below the threshold.
@@ -60,6 +61,10 @@ function choiceFor(list, i, item) {
 // What identifies the diagnosis for a person's code: the claim form's own text (source), before the AI translates it —
 // the translation's wording changes from run to run. A choice saved before source was kept: the English text.
 const diagnosisSource = (medical) => `${medical?.detail_of_illness_injury || ''}\n${medical?.full_description_of_treatment || ''}`;
-const sameDiagnosis = (choice, now) => (choice?.source != null ? choice.source === now.source : choice?.text === now.text);
+// The doctor's note decides the code before the claim form (2026-12-30): a new note ends the choice too. A choice saved
+// before the note was kept (note undefined): the claim form's text alone.
+const doctorNoteOf = (fields) => fields?.medical_record?.diagnosis_or_treatment || null;
+const sameDiagnosis = (choice, now) => (choice?.source != null ? choice.source === now.source : choice?.text === now.text)
+  && (choice.note === undefined || choice.note === now.note);
 
-module.exports = { diagnosisUnsure, benefitUnsure, rejectionUnsure, reviewNeeded, voucherKey, sameVoucher, choiceFor, diagnosisSource, sameDiagnosis };
+module.exports = { diagnosisUnsure, benefitUnsure, rejectionUnsure, reviewNeeded, voucherKey, sameVoucher, choiceFor, diagnosisSource, doctorNoteOf, sameDiagnosis };

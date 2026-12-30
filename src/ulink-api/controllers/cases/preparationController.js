@@ -1,7 +1,7 @@
 const { sequelize, Case, CaseEvent, ApiCaseStep } = require('../../db/models');
 const { findCandidates, findByCode, findByText } = require('../../modules/icd10/lookup');
 const { uniqueBenefitCandidates } = require('../../modules/shared/iasBenefits');
-const { voucherKey, choiceFor, sameDiagnosis, diagnosisSource } = require('../../modules/ias-claim-preparation/preparationReview');
+const { voucherKey, choiceFor, sameDiagnosis, diagnosisSource, doctorNoteOf } = require('../../modules/ias-claim-preparation/preparationReview');
 const { requiredComment } = require('./casesController');
 const { endClaim } = require('../../modules/case-claim/claim');
 const { markFor, BEING_CHECKED } = require('../../modules/review-lane/marker');
@@ -50,6 +50,7 @@ async function choosePreparation(req, res) {
   const items = recognized?.invoices?.items || [];
   // The diagnosis's own text, before translation; a preparation from before it was kept: from the recognition.
   const sourceNow = meta?.diagnosis?.source ?? diagnosisSource(recognized?.medical);
+  const note = doctorNoteOf(recognized);
   const plan = uniqueBenefitCandidates(latestDone(steps, 'api-member-verification')?.iasMemberInfoResponse?.payload?.memberPlans);
   const previous = latestDone(steps, BLOCK_NAME);
   if (!meta) return bad(res, 'The claim has not been prepared yet.');
@@ -64,8 +65,8 @@ async function choosePreparation(req, res) {
     const code = await findByCode(diagCode.trim());
     if (!code) return bad(res, 'Diagnosis: choose an ICD-10 code from the list or the search.');
     const { text = null, source: _source, translation, chosen, review: _review, ...ai } = meta.diagnosis || {};
-    diagnosis = { ...code, text, source: sourceNow, aiPick: chosen && previous?.diagnosis ? previous.diagnosis.aiPick : ai };
-  } else if (previous?.diagnosis && sameDiagnosis(previous.diagnosis, { source: sourceNow, text: meta.diagnosis?.text ?? null })) {
+    diagnosis = { ...code, text, source: sourceNow, note, aiPick: chosen && previous?.diagnosis ? previous.diagnosis.aiPick : ai };
+  } else if (previous?.diagnosis && sameDiagnosis(previous.diagnosis, { source: sourceNow, text: meta.diagnosis?.text ?? null, note })) {
     // An earlier choice for the same diagnosis text stays, and counts as decided (the review page shows it, UAT 17/11).
     diagnosis = previous.diagnosis;
   } else if (review.diagnosis) {

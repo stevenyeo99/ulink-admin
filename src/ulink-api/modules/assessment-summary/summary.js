@@ -512,6 +512,8 @@ function preparationLines(claimPrepMeta, isStp) {
     const translated = diagnosis.translation
       ? `Translated from Burmese as: "${diagnosis.text}"${diagnosis.translation.note ? ` (${diagnosis.translation.note})` : ''}.`
       : null;
+    // The claim form clearly gives a code of another category than the note's: a person confirms (preparationReview.js).
+    const otherFormPick = diagnosis.fromMedicalRecord?.otherFormPick;
     // What the AI read on the doctor's note (UAT AYA-CL-26035164), next to the claim form's diagnosis: the reviewer sees it
     // without opening every page.
     const doctorNote = diagnosis.doctorNote ? `Doctor's note says: "${diagnosis.doctorNote}" (AI reading of the note; make sure that it is right).` : null;
@@ -534,7 +536,8 @@ function preparationLines(claimPrepMeta, isStp) {
       why: [
         translated,
         // source: the illness, then the treatment, on its own line; only the illness was searched.
-        diagnosis.fromMedicalRecord && `Code from the doctor's note (searched as "${diagnosis.fromMedicalRecord.searchedAs}"), because the claim form's illness "${(diagnosis.source || '').split('\n')[0].trim()}" gave no clear diagnosis.`,
+        diagnosis.fromMedicalRecord && `Code from the doctor's note (searched as "${diagnosis.fromMedicalRecord.searchedAs}"). The claim form's illness is "${(diagnosis.source || '').split('\n')[0].trim()}".`,
+        otherFormPick && `The claim form gives another code, ${otherFormPick.diagCode} ${otherFormPick.diagDesc || ''}: read the note and choose the code.`,
         diagnosis.defaulted
           ? ['No confident match for the diagnosis text, so the default code was used.', diagnosis.reason && `AI: ${diagnosis.reason}`].filter(Boolean).join(' ')
           : diagnosis.reason,
@@ -542,7 +545,7 @@ function preparationLines(claimPrepMeta, isStp) {
       ].filter(Boolean).join(' ') || null,
       confidence: formatConfidence(diagnosis.confidence),
       verified: diagnosis.translation ? `${VERIFIED.AI}, AI translated` : VERIFIED.AI,
-      review: diagnosis.defaulted ? REVIEW.AI_UNSURE : lowConfidenceReview(diagnosis.confidence),
+      review: diagnosis.defaulted || otherFormPick ? REVIEW.AI_UNSURE : lowConfidenceReview(diagnosis.confidence),
     }));
   }
 

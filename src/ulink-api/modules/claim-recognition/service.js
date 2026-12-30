@@ -52,7 +52,7 @@ const OWN_PAGE_CHUNK_PATTERN = /^\[(.+?) - page \d+\]/;
 
 const MEDICAL_RECORD_FALLBACK_SCHEMA = {
   type: 'object',
-  required: ['present', 'legible', 'patient_name', 'doctor_name', 'hospital_or_clinic_name', 'date', 'presence_confidence', 'presence_reason'],
+  required: ['present', 'legible', 'patient_name', 'doctor_name', 'hospital_or_clinic_name', 'date', 'diagnosis_or_treatment', 'presence_confidence', 'presence_reason'],
   properties: {
     present: { type: 'boolean' },
     legible: { type: ['boolean', 'null'] },
@@ -60,6 +60,7 @@ const MEDICAL_RECORD_FALLBACK_SCHEMA = {
     doctor_name: { type: ['string', 'null'] },
     hospital_or_clinic_name: { type: ['string', 'null'] },
     date: { type: ['string', 'null'] },
+    diagnosis_or_treatment: { type: ['string', 'null'] },
     presence_confidence: { type: 'number' },
     presence_reason: { type: ['string', 'null'] },
   },
@@ -676,11 +677,9 @@ async function applyMedicalRecordFallback(fields, transcriptChunks, extraReading
     return fields; // fallback call itself failing is no worse than the status quo
   }
 
-  // Preserve diagnosis_or_treatment across the merge — MEDICAL_RECORD_FALLBACK_SCHEMA never
-  // asks about it (it's not needed to answer "is a record here/legible", the one thing this
-  // rescue call exists for), so a wholesale `fallback` replace would silently drop it even
-  // when the original record.diagnosis_or_treatment was genuinely read off a real document.
-  const merged = { ...fallback, diagnosis_or_treatment: record.diagnosis_or_treatment ?? null };
+  // The text decides the ICD-10 code before the claim form (2026-12-30), so it comes from the record this call read. None
+  // there: the first reading's stays, but not when that reading may have been of a bill (low confidence).
+  const merged = { ...fallback, diagnosis_or_treatment: fallback?.diagnosis_or_treatment ?? (presentButLowConfidence ? null : record.diagnosis_or_treatment ?? null) };
 
   if (presentButIllegible) {
     const improved = fallback?.present === true && fallback?.legible === true && fallback?.patient_name;

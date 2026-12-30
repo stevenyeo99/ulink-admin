@@ -144,6 +144,11 @@ function mergeReading(previous, reading, { pages, openCodes = [] }) {
         if (empty(kept) || (wanted(path) && !sameValue(path, kept, record[key]))) take(path);
         else if (RECORD_LABELS[path] && !sameValue(path, kept, record[key])) differs(path, RECORD_LABELS[path], medicalPage);
       }
+      // The text belongs to the note whose date is saved (extract-fields.md): a new note's date brings its own text.
+      // A page without any (a dated eye test slip) does not erase the text already read.
+      const textPath = 'medical_record.diagnosis_or_treatment';
+      if (changed.includes('medical_record.date') && !changed.includes(textPath) && !byPerson.has(textPath)
+        && !empty(record.diagnosis_or_treatment)) take(textPath);
       // A clear copy of a record that could not be read.
       if (record.legible === true && fields.medical_record.legible !== true) take('medical_record.legible');
     }

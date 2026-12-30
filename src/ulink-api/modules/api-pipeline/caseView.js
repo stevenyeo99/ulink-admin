@@ -4,7 +4,7 @@
 // onto the same field names at read time, so every existing section of the page works for API
 // cases too — nothing is written back to ulink_cases.
 //
-const { choiceFor, sameDiagnosis, diagnosisSource } = require('../ias-claim-preparation/preparationReview');
+const { choiceFor, sameDiagnosis, diagnosisSource, doctorNoteOf } = require('../ias-claim-preparation/preparationReview');
 const { uniqueBenefitCandidates } = require('../shared/iasBenefits');
 
 // One line per field; a new API job whose output a page section should show adds one line here.
@@ -78,7 +78,7 @@ function stillApplies(choice, view) {
   const sourceNow = diagnosis?.source ?? diagnosisSource(view.extractedFields?.medical);
   return {
     ...choice,
-    diagnosis: choice.diagnosis && sameDiagnosis(choice.diagnosis, { source: sourceNow, text: diagnosis?.text ?? null }) ? choice.diagnosis : null,
+    diagnosis: choice.diagnosis && sameDiagnosis(choice.diagnosis, { source: sourceNow, text: diagnosis?.text ?? null, note: doctorNoteOf(view.extractedFields) }) ? choice.diagnosis : null,
     benefits: each(choice.benefits).filter(onPlan),
     rejections: each(choice.rejections),
   };

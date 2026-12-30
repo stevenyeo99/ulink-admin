@@ -5,7 +5,7 @@ const { pickDiagnosis, pickRuledDiagnosis } = require('./diagnosisPicker');
 const { diagnosisRule } = require('./diagnosisRules');
 const { lastReadSettings } = require('../settings/settings');
 const { pickBenefit } = require('./benefitPicker');
-const { choiceFor, diagnosisSource, sameDiagnosis } = require('./preparationReview');
+const { choiceFor, diagnosisSource, doctorNoteOf, sameDiagnosis } = require('./preparationReview');
 const { savedHead, recheckBalance, heldBalanceEnough } = require('../member-verification/memberBalance');
 const logger = require('../../utils/logger');
 const { caseChecksOff } = require('../ai-checklist/switches');
@@ -26,12 +26,15 @@ async function logEvent(transaction, { caseId, prevStatus = null, newStatus, rea
   await CaseEvent.create({ caseId, blockName: BLOCK_NAME, prevStatus, newStatus, reasonCode, message }, { transaction });
 }
 
-// The claim form gave no code (R69 default): try the doctor's note (UAT AYA-CL-26035164 — the form said "ဓမ္မတာ", the
-// note said fever). The claim form stays first: this runs only after it failed, and never under a ULINK rule (its codes
-// are the only ones allowed). Only a note the AI kept as the medical record (present). The search uses the note's main
-// diagnosis or symptom (mainDiagnosisTerm); the pick sees the whole note. A code found here is marked
-// fromMedicalRecord: the same confidence rule as any pick decides whether a person confirms it (owner 2026-11-11: a sure
-// one can go STP), and the summary and STP line say it came from the note. An AI call failing keeps R69.
+// The doctor's note comes before the claim form (ULINK users, owner 2026-12-30): the claim form's code is used only when
+// the note gives none. Never under a ULINK rule (its codes are the only ones allowed). Only a note the AI kept as the
+// medical record (present). The search uses the note's main diagnosis or symptom (mainDiagnosisTerm); the pick sees the
+// whole note. A code found here is marked fromMedicalRecord: the same confidence rule as any pick decides whether a
+// person confirms it (owner 2026-11-11: a sure one can go STP), and the summary and STP line say it came from the note.
+// A clear claim form code stays when the note was not legible, or says only what a vague form says.
+// formCode: the claim form's own code, still held against the never-STP list. otherFormPick: that code when the AI was
+// sure of it and it is of another ICD-10 category (R50 / K02): handwriting can be misread, so a person confirms the
+// note's code (preparationReview.js), and the claim is never STP. An AI call failing keeps the claim form's code.
 // The claim form's codes that say nothing about the illness: none found (R69), or only "unwell" (R53 Malaise and
 // fatigue, owner 2026-11-12, UAT AYA-CL-26035164: the form said "နေမကောင်း", the note said fever). A person's choice stays.
 const VAGUE_FORM_CODES = new Set(['R69', 'R53']);
@@ -39,20 +42,24 @@ const VAGUE_FORM_CODES = new Set(['R69', 'R53']);
 // already chose at the member check carries the AI's as aiPick; its pick is that person's.
 const aiFirstPick = (ai) => (ai && 'aiPick' in ai ? ai.aiPick : ai?.pick) ?? null;
 
-const vagueFormPick = (pick) => !pick.chosen && (pick.defaulted || VAGUE_FORM_CODES.has(String(pick.pick?.diagCode || '').split('.')[0]));
+const categoryOf = (pick) => String(pick.pick?.diagCode || '').split('.')[0];
+const vagueFormPick = (pick) => pick.defaulted || VAGUE_FORM_CODES.has(categoryOf(pick));
 
 async function pickFromMedicalRecord(record, formPick) {
   const noteText = record?.present === true ? record.diagnosis_or_treatment?.trim() : null;
-  if (!noteText || formPick.rule) return formPick;
+  const formVague = vagueFormPick(formPick);
+  if (!noteText || formPick.chosen || formPick.rule || (record.legible === false && !formVague)) return formPick;
   try {
     const searchedAs = await mainDiagnosisTerm(noteText);
     if (!searchedAs) return formPick;
     // The pick works in English: a Burmese note is not shown to it, only its English term.
     const context = hasBurmese(noteText) ? '' : `Doctor's note: ${noteText}\n`;
     const notePick = await pickDiagnosis(`${context}Main diagnosis or symptom: ${searchedAs}`, { searchText: searchedAs });
-    return notePick.defaulted ? formPick : { ...notePick, fromMedicalRecord: { searchedAs } };
+    if (notePick.defaulted || (vagueFormPick(notePick) && !formVague)) return formPick;
+    const differs = !formVague && formPick.confidence > lastReadSettings().aiConfidenceThreshold && categoryOf(formPick) !== categoryOf(notePick);
+    return { ...notePick, fromMedicalRecord: { searchedAs, ...(!formVague && { formCode: formPick.pick.diagCode }), ...(differs && { otherFormPick: formPick.pick }) } };
   } catch (error) {
-    logger.warn(`Diagnosis from the doctor's note failed, R69 kept: ${error.message}`);
+    logger.warn(`Diagnosis from the doctor's note failed, the claim form's code is kept: ${error.message}`);
     return formPick;
   }
 }
@@ -92,7 +99,7 @@ async function checkCase(caseRecord) {
   const choice = caseRecord.preparationChoice || null;
   const chosen = choice && { by: choice.by, comment: choice.comment };
   const source = diagnosisSource(medical);
-  const chosenDiagnosis = choice?.diagnosis && sameDiagnosis(choice.diagnosis, { source, text: diagnosisText || null }) ? choice.diagnosis : null;
+  const chosenDiagnosis = choice?.diagnosis && sameDiagnosis(choice.diagnosis, { source, text: diagnosisText || null, note: doctorNoteOf(extractedFields) }) ? choice.diagnosis : null;
   const chosenBenefit = (i, item) => choiceFor(choice?.benefits, i, item);
   // A person's manual rejection (vitamins / supplements) on a voucher: theirs, on any voucher, while it is the same.
   const chosenRejection = (i, item) => choiceFor(choice?.rejections, i, item);
@@ -154,13 +161,13 @@ async function checkCase(caseRecord) {
   }
 
   // The diagnosis, after the benefits (owner, 2026-10-29): a person's choice; else the code a ULINK rule gives the
-  // claim's benefit (dental Z01.2, vision Z46.0, … — diagnosisRules.js); else the AI's pick from the ICD-10 search.
+  // claim's benefit (dental Z01.2, vision Z46.0, … — diagnosisRules.js); else the AI's pick: the doctor's note, then the form.
   const rule = chosenDiagnosis ? null : diagnosisRule(lineMeta, lastReadSettings().aiConfidenceThreshold);
   const benefits = lineMeta.map((line) => line.pick && `${line.pick.benefitType}/${line.pick.benefitHead ?? ''}`).filter(Boolean);
   const formPick = chosenDiagnosis
     ? { ...chosenDiagnosis.aiPick, pick: { diagCode: chosenDiagnosis.diagCode, diagDesc: chosenDiagnosis.diagDesc }, aiPick: aiFirstPick(chosenDiagnosis.aiPick), defaulted: false, chosen }
     : (rule && await pickRuledDiagnosis(rule, diagnosisText, { benefits })) || await pickDiagnosis(diagnosisText, { searchText: illnessText });
-  const diagnosisPick = vagueFormPick(formPick) ? await pickFromMedicalRecord(extractedFields.medical_record, formPick) : formPick;
+  const diagnosisPick = await pickFromMedicalRecord(extractedFields.medical_record, formPick);
 
   // Internal-only diagnostic record of *why* each pick landed where it did — confidence
   // score plus the candidate list the LLM was actually shown — never merged into `payload`,
@@ -168,7 +175,7 @@ async function checkCase(caseRecord) {
   const claimPrepMeta = {
     // text: what the pick actually searched with (English); translation: the Burmese original, when translated.
     // doctorNote: what the AI read on the doctor's note, shown to the reviewer next to the code.
-    diagnosis: { text: diagnosisText || null, source, translation, ...diagnosisPick, doctorNote: extractedFields.medical_record?.diagnosis_or_treatment || null },
+    diagnosis: { text: diagnosisText || null, source, translation, ...diagnosisPick, doctorNote: doctorNoteOf(extractedFields) },
     lines: lineMeta,
   };
 
@@ -199,6 +206,8 @@ async function checkCase(caseRecord) {
     diagCode: diagnosisPick.pick?.diagCode ?? null,
     // A person's choice keeps the AI pick's fields (aiPick): their code is decided, not the note's.
     diagnosisFromMedicalRecord: Boolean(diagnosisPick.fromMedicalRecord && !diagnosisPick.chosen),
+    formDiagCode: (!diagnosisPick.chosen && diagnosisPick.fromMedicalRecord?.formCode) || null,
+    diagnosisConflict: Boolean(!diagnosisPick.chosen && diagnosisPick.fromMedicalRecord?.otherFormPick),
     // Vouchers the AI read vitamins / supplements on, or a person rejected them on (SYSTEM_4 E4-10) — numbered like the
     // document check's line.
     vitaminVouchers: invoiceItems.map((item, i) => (item.has_vitamin_or_supplement === true || lines[i]?.vitamin ? i + 1 : null)).filter(Boolean),

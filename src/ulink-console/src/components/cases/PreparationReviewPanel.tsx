@@ -48,6 +48,8 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
   const diagnosis = meta?.diagnosis;
   // The AI's own pick: after a person's choice, pick is theirs and the AI's is aiPick (absent on older claims).
   const aiCode = (diagnosis?.aiPick !== undefined ? diagnosis.aiPick : diagnosis?.pick) as DiagnosisCandidate | null | undefined;
+  // The code came from the doctor's note; otherFormPick: the claim form clearly gives another one.
+  const fromNote = diagnosis?.fromMedicalRecord;
   const lines = meta?.lines ?? [];
   // The member's plan: every line carries the same candidate list (benefitPicker.js).
   const plan = (lines.find((l) => l.candidates?.length)?.candidates ?? []) as BenefitCandidate[];
@@ -165,7 +167,7 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
   const rejectionRows = lines.map((_, i) => i).filter((i) => rejections[i] || lines[i].vitamin?.rejection || savedRejection(i));
   const addable = lines.map((_, i) => i).filter((i) => !rejectionRows.includes(i));
 
-  const codes = [aiCode, picked, savedDiagnosis as DiagnosisCandidate | null, ...((diagnosis?.candidates ?? []) as DiagnosisCandidate[]), ...(search.data?.candidates ?? [])]
+  const codes = [aiCode, fromNote?.otherFormPick, picked, savedDiagnosis as DiagnosisCandidate | null, ...((diagnosis?.candidates ?? []) as DiagnosisCandidate[]), ...(search.data?.candidates ?? [])]
     .filter((c): c is DiagnosisCandidate => Boolean(c?.diagCode))
     .filter((c, i, all) => all.findIndex((o) => o.diagCode === c.diagCode) === i);
 
@@ -250,7 +252,7 @@ export function PreparationReviewPanel({ caseRecord, corrections, oneReview = fa
       ) : (
         <>
           <p className="mt-1 text-sm text-slate-600">
-            The AI read “{diagnosis?.text || 'no diagnosis text'}” and {diagnosis?.defaulted ? 'found no confident match, so it used' : 'picked'}{' '}
+            The AI read “{fromNote ? diagnosis?.doctorNote : diagnosis?.text || 'no diagnosis text'}”{fromNote ? ' on the doctor’s note' : ''} and {diagnosis?.defaulted ? 'found no confident match, so it used' : 'picked'}{' '}
             <span className="font-mono">{aiCode?.diagCode ?? 'none'}</span>{aiCode?.diagDesc ? ` (${aiCode.diagDesc}${diagnosis?.defaulted ? ', the default code' : ''})` : ''}{percent(diagnosis?.confidence)}.
           </p>
           <ReasonText text={diagnosis?.reason} label="AI reasoning" />

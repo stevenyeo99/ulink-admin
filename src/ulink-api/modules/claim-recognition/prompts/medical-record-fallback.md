@@ -26,6 +26,9 @@ Return fields:
   Only when it says "none", is marked "not sure" or has a `?` can the transcript's date still be the
   better one. A "print" date is usually the form's own revision date and a "follow_up" date is the next
   appointment: neither is the visit date, unless it is a printed patient label or a stamp of the visit.
+- `diagnosis_or_treatment`: the diagnosis, symptoms, findings and treatment written on the note dated
+  `date` (and its undated continuation page), never from another visit's note. Copy readable words
+  only, keep `unclear` for a word you cannot read, never guess one. null when the record states none.
 - `presence_confidence` / `presence_reason`: explain and score the `present` call above -- one
   short sentence on what you actually saw, and a 0.0-1.0 confidence. A bill/invoice/receipt
   that happens to name a patient, doctor, or clinic in its own letterhead is NOT a medical
