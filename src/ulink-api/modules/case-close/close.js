@@ -2,7 +2,8 @@
 // dashboard for ever. A person closes it with a reason. Only our record changes: nothing goes to IAS or the customer.
 //
 // Only a stuck case: it waits for a person or the customer, or it failed; or the pipeline did not move it for longer than
-// the pipeline-stale setting (a job that fails every run leaves the case where it is). Never a finished case, one the
+// the pipeline-stale setting (a job that fails every run leaves the case where it is); or its claim is in IAS and ULINK
+// waits for the decision or the report (IN_IAS). Never a finished case, one the
 // pipeline is moving, or one that waits for IAS or the console (the same rule as the Cases list's stuck cases). A closed case moves again only by Reopen: the Case model's update hook keeps every job away.
 const { Op } = require('sequelize');
 const { sequelize, Case, CaseEvent, JobLock } = require('../../db/models');
@@ -12,16 +13,20 @@ const { OUTSIDE_WAITS } = require('../review-lane/marker');
 
 const BLOCK_NAME = 'case-review';
 const CLOSED_STATUS = { EMAIL: 'CLOSED', API: 'API_CLOSED' };
+// Counted as done, but not finished here: staff can finish the claim in IAS without ULINK hearing of it (owner, 2026-12-30).
+const IN_IAS = new Set(['CLAIM_CREATED', 'API_CLAIM_REVISED']);
+const IN_IAS_WARNING = 'ULINK will not save the paid amount or send the settlement report for this claim.';
 const CHANGED = 'The case changed while you were reviewing it. Reload the page and check again.';
 
 const LOCK_STALE_MS = 30 * 60000; // a lock held longer: its run stopped without releasing it
 
 const staleMinutes = (settings, source) => (source === 'API' ? settings.pipelineStaleMinutesApi : settings.pipelineStaleMinutesEmail);
 
-/** Whether a person can close the case now: { closed, allowed, reason (why not) }. settings: getSettings(). */
+/** Whether a person can close the case now: { closed, allowed, reason (why not), warning? }. settings: getSettings(). */
 function closeState(caseRecord, settings, now = Date.now()) {
   const group = CASE_STATUSES[caseRecord.currentStatus]?.group;
   if (group === 'closed') return { closed: true, allowed: false, reason: 'The case is already closed.' };
+  if (IN_IAS.has(caseRecord.currentStatus)) return { closed: false, allowed: true, reason: null, warning: IN_IAS_WARNING };
   if (group === 'done') return { closed: false, allowed: false, reason: 'The case is finished, so there is nothing to close.' };
   if (OUTSIDE_WAITS.has(caseRecord.currentStatus)) return { closed: false, allowed: false, reason: 'The case waits for IAS or the console, and the system checks it every run.' };
   const moving = group === 'in_progress' || Boolean(caseRecord.reviewPendingAt);

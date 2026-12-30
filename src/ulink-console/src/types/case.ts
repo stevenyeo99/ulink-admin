@@ -435,6 +435,8 @@ export interface CaseCloseInfo {
   closed: boolean;
   allowed: boolean;
   reason: string | null;
+  /** What closing stops, for a claim that waits in IAS. */
+  warning?: string;
 }
 
 export interface RetryInfo {

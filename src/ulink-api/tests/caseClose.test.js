@@ -23,12 +23,15 @@ const who = { operator: 'Aye (aye)', comment: 'Assessed by hand in IAS' };
 
 beforeEach(() => jest.clearAllMocks());
 
-it('a case can be closed when it waits for somebody or failed; never when it is finished', () => {
+it('a case can be closed when it waits for somebody, failed, or its claim waits in IAS; never when it is finished', () => {
   for (const [code, { group }] of Object.entries(CASE_STATUSES)) {
-    const expected = ['needs_review', 'waiting_customer', 'failed'].includes(group);
+    const expected = ['needs_review', 'waiting_customer', 'failed'].includes(group) || ['CLAIM_CREATED', 'API_CLAIM_REVISED'].includes(code);
     expect([code, closeState(at(code), settings).allowed]).toEqual([code, expected]);
   }
-  expect(closeState(at('API_CLAIM_REVISED', 99999), settings).allowed).toBe(false);
+  expect(closeState(at('API_CLAIM_APPROVED', 99999), settings).allowed).toBe(false);
+  // Closing a claim that waits in IAS stops its report: the page says so, and only there.
+  expect(closeState(at('CLAIM_CREATED', 0, { isStp: true }), settings).warning).toMatch('settlement report');
+  expect(closeState(at('INCOMPLETE'), settings).warning).toBeUndefined();
 });
 
 it('a case the pipeline is moving can be closed only once it is stuck, by the limit of its flow', () => {

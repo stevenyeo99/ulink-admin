@@ -30,6 +30,7 @@ export function CaseClosePanel({ caseId, close }: { caseId: string; close: CaseC
           ? 'The case goes back to the step where it was closed, and emails that waited can go out.'
           : 'Use this when the claim is already finished in IAS. The case leaves the work lists and sends no more emails. Its claim in IAS does not change.'}
       </p>
+      {close.warning && <p className="mb-3 text-sm text-amber-700">{close.warning}</p>}
       <label className="block">
         <span className="mb-1 block text-sm font-medium text-slate-700">Why?</span>
         <textarea

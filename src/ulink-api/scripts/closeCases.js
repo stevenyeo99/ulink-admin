@@ -29,7 +29,7 @@ async function main([file, ...args]) {
     let result;
     if (cases.length !== 1) result = cases.length ? 'SKIPPED: more than one case' : 'NOT FOUND';
     else if (held) result = 'SKIPPED: a person is reviewing it now';
-    else if (!apply) { const state = closeState(cases[0], settings); result = state.allowed ? 'can be closed' : `SKIPPED: ${state.reason}`; }
+    else if (!apply) { const state = closeState(cases[0], settings); result = state.allowed ? ['can be closed', state.warning].filter(Boolean).join(' - ') : `SKIPPED: ${state.reason}`; }
     else { const done = await closeCase(cases[0], { operator: 'the close list (command line)', comment }); result = done.error ? `SKIPPED: ${done.error}` : 'closed'; }
     count[result] = (count[result] || 0) + 1;
     console.log([number, cases[0]?.currentStatus ?? '-', result].join('\t'));

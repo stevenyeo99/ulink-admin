@@ -510,8 +510,8 @@ router.post('/:id/retry', requireNotHeldByOther, retryCase);
  *     tags: [cases]
  *     summary: Close a stuck case that was finished outside the system (super admin)
  *     description: >
- *       Only a case that waits for a person or the customer, failed, or did not move for longer than the pipeline-stale
- *       setting. It leaves the work lists and sends no more emails. Nothing goes to IAS. A comment is required.
+ *       Only a case that waits for a person or the customer, failed, did not move for longer than the pipeline-stale
+ *       setting, or whose claim is in IAS and not finished here (CLAIM_CREATED, API_CLAIM_REVISED). It leaves the work lists and sends no more emails. Nothing goes to IAS. A comment is required.
  *     parameters:
  *       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
  *     requestBody:
