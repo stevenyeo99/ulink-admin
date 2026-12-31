@@ -77,6 +77,8 @@ module.exports = {
     // Per-page vision call budget. Typed pages converge well under this; this is a safety
     // cap, not a target — the claim-recognition calls use the supported low setting.
     maxTokensPerPage: parseInt(process.env.CLAIM_RECOGNITION_MAX_TOKENS_PER_PAGE, 10) || 800,
+    // Optional independent evidence for the four high-risk OCR fields; off preserves the current flow.
+    criticalPhotoReading: process.env.CLAIM_RECOGNITION_CRITICAL_PHOTO_READING === 'true',
   },
 
   documentChecking: {

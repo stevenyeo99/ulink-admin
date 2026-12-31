@@ -161,4 +161,4 @@ function datesLike(date, written = []) {
   return same.length ? [...new Set(same)].join(', ') : null;
 }
 
-module.exports = { readPageDates, pageDatesOn, datesReading, datesByPage, datesLike, recordDateDoubt, toIsoDate, parseDates, hasPhoto, PAGE_DATES_PROMPT };
+module.exports = { readPageDates, pageDatesOn, datesReading, datesByPage, datesLike, recordDateDoubt, toIsoDate, parseDates, hasPhoto, isPhotoPage, PAGE_DATES_PROMPT };

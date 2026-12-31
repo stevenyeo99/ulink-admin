@@ -234,6 +234,7 @@ override block STP · who can change the rules.
 
 | Date | Point | Change |
 |---|---|---|
+| 2026-12-31 | OCR | Optional independent photo reading for medical/invoice dates, doctor's notes/follow-up, patient and doctor names; off by default via CLAIM_RECOGNITION_CRITICAL_PHOTO_READING. Existing schema, review decisions and job statuses unchanged. |
 | 2026-09-28 | 3 | Numbered missing-documents email; Burmese diagnosis translated before the ICD-10 search |
 | 2026-09-28 | 4 | "Claim received" email sent once, right after claim recognition |
 | 2026-09-28 | 5 | Review queue, Approvals page, override and continue; AI assessment + "Open this case" link in internal emails |

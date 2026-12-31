@@ -4,6 +4,7 @@ const { getStorageAdapter } = require('../../storage');
 const { runApiJob } = require('../api-pipeline/runApiJob');
 const { readStoredPages, readReplyPages, memberCheckPassed, keepDecided, extractFields, pushPage } = require('../claim-recognition/service');
 const { DocumentsTooLongError } = require('../claim-recognition/llmClient');
+const { criticalPhotoOn, criticalReadings } = require('../claim-recognition/criticalPhotoReading');
 
 // api-claim-recognition: API case workflow job 3 (docs/imp/day1/api-case-workflow.md section 6.4).
 //
@@ -79,13 +80,14 @@ async function processCase({ caseRecord, input }) {
   if (settled && oldChunks.length && newFiles.length && oldChunks.every((chunk) => files.some((file) => pageOf(file)(chunk)))) {
     const { chunks: newChunks, extra: newExtra } = await readAll(newFiles);
     const all = [...oldChunks, ...newChunks];
+    const allCritical = criticalPhotoOn() ? [...criticalReadings(previous.criticalReadings), ...criticalReadings(newExtra)] : [];
     const reply = await readReplyPages({
       previous: previous.extractedFields, documentCheckResult: input['api-document-checking']?.documentCheckResult,
-      route, newChunks, newExtra, allChunks: all,
+      route, newChunks, newExtra, allChunks: all, ...(criticalPhotoOn() ? { allExtra: allCritical } : {}),
     });
     if (reply) {
       return {
-        output: { recognizedType: API_ROUTE_KEY, extractedFields: reply.extractedFields, pageCount: all.length, transcripts: all },
+        output: { recognizedType: API_ROUTE_KEY, extractedFields: reply.extractedFields, pageCount: all.length, transcripts: all, ...(allCritical.length ? { criticalReadings: allCritical } : {}) },
         nextStatus: reply.nextCheck === 'member' ? 'API_RECOGNIZED' : 'API_READY_FOR_DOCUMENT_CHECKING',
         message: reply.message,
       };
@@ -120,6 +122,7 @@ async function processCase({ caseRecord, input }) {
       extractedFields: settled ? keepDecided(previous.extractedFields, extractedFields) : extractedFields,
       pageCount: transcripts.length,
       transcripts,
+      ...(criticalReadings(extraReadings).length ? { criticalReadings: criticalReadings(extraReadings) } : {}),
       // No claim-received acknowledgement for API cases (owner, 2026-10-21): the customer submitted through the
       // e-claim form, so only the email flow sends one.
     },

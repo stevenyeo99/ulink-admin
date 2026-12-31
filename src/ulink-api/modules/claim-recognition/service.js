@@ -18,6 +18,7 @@ const { readDoctorFollowUp } = require('./doctorFollowUp');
 const { burmeseOcrText } = require('./burmeseOcr');
 const { turnedReading, ORIENTATION_PROMPT } = require('./sidewaysPage');
 const { checkNoteText } = require('./noteText');
+const { readCriticalPhoto, criticalPhotoOn, criticalReading, criticalReadings, withoutCriticalReadings, safeCriticalReadings, criticalReadingsForPages, noteReadings, withCriticalReadings, CRITICAL_PHOTO_PROMPT, CRITICAL_GUIDANCE } = require('./criticalPhotoReading');
 const { readPageDates, pageDatesOn, datesReading, datesByPage, datesLike, recordDateDoubt, toIsoDate, PAGE_DATES_PROMPT } = require('./pageDates');
 const { MEDICAL_KINDS } = require('../document-checking/checklist');
 const { mergeReading, keepDecided } = require('./replyMerge');
@@ -88,7 +89,8 @@ async function transcribePages(buffer, filename, label) {
       const ocr = hasBurmese(text) ? await burmeseOcrText(page) : null;
       // turned / ocr / dates are kept apart from the page text: only the extraction gets them (pushPage → extraReadings), so the
       // backstops that search the page text (account number, date of birth) and the other prompts see no change.
-      pageTexts.push({ pageNumber: page.pageNumber, text, turned, ocr, dates });
+      const critical = criticalPhotoOn() ? await readCriticalPhoto(page, turned) : null;
+      pageTexts.push({ pageNumber: page.pageNumber, text, turned, ocr, dates, ...(criticalPhotoOn() ? { critical } : {}) });
     }
     return pageTexts;
   } finally {
@@ -104,6 +106,7 @@ const pagesVersion = (buffer) => [
   crypto.createHash('sha256').update(buffer).digest('hex'),
   ...[TRANSCRIBE_INSTRUCTION, ORIENTATION_PROMPT, ...(pageDatesOn() ? [PAGE_DATES_PROMPT] : [])].map((prompt) => promptOf(prompt).promptVersion),
   config.llm.visionModel,
+  ...(criticalPhotoOn() ? ['critical-photo-v1', promptOf(CRITICAL_PHOTO_PROMPT).promptVersion, config.claimRecognition.rasterDpi, config.claimRecognition.maxTokensPerPage] : []),
 ].join('|');
 
 /**
@@ -118,7 +121,7 @@ async function readStoredPages(storage, { storageRef, filename, label }, { reuse
     // No saved reading (an older case), or a broken file: the pages are read.
     const saved = await storage.get(savedRef).then((bytes) => JSON.parse(bytes.toString('utf8'))).catch(() => null);
     if (saved?.version === version && Array.isArray(saved.pages)
-      && !saved.pages.some((page) => page.dates === false)) return saved.pages; // false: the dates on a photo were not read
+      && !saved.pages.some((page) => page.dates === false || (criticalPhotoOn() && page.critical === false))) return saved.pages; // false: the dates on a photo were not read
   }
   const pages = await transcribePages(buffer, filename, label);
   await storage.put(savedRef, Buffer.from(JSON.stringify({ version, pages })))
@@ -143,6 +146,7 @@ function pushPage(chunks, extraReadings, label, page) {
   if (page.turned) extraReadings.push(`${name} The photo on this page, turned ${page.turned.direction} so it reads normally:\n${page.turned.text}`);
   if (page.ocr) extraReadings.push(`${name} Burmese OCR text (typed Burmese lines, each with the line before it):\n${page.ocr}`);
   if (page.dates) extraReadings.push(datesReading(name, page.dates));
+  if (criticalPhotoOn() && Array.isArray(page.critical) && page.critical.length) extraReadings.push(criticalReading(name, page.critical));
 }
 
 async function transcribeLinkedDocuments(attachment, pdfBuffer, storage, extraReadings = [], options = {}) {
@@ -663,7 +667,8 @@ async function applyMedicalRecordFallback(fields, transcriptChunks, extraReading
     : findMedicalRecordFallbackChunk(transcriptChunks, headingIndex);
   // The dates read from the photos of these pages (pageDates.js).
   const photoDates = extraReadings.filter((reading) => [...datesByPage([reading]).keys()].some((page) => pagesText.includes(`[${page}]`)));
-  const userText = [pagesText, ...photoDates].join('\n\n');
+  const critical = criticalReadingsForPages(extraReadings, pagesText);
+  const userText = [pagesText, ...photoDates, ...(critical.length ? [CRITICAL_GUIDANCE, ...critical] : [])].join('\n\n');
 
   let fallback;
   try {
@@ -824,22 +829,37 @@ async function decideRoute(transcriptChunks, emailContext, routes) {
 // about: a note on what the pages are, given before them (REPLY_PAGES_NOTE).
 async function extractFields(transcriptChunks, matchedRoute, extraReadings = [], about = null) {
   const responseSchema = matchedRoute.extractionSchema;
+  // A photo supplement never crosses an ambiguous filename/page boundary.
+  if (criticalReadings(extraReadings).length) extraReadings = [...withoutCriticalReadings(extraReadings), ...safeCriticalReadings(extraReadings, transcriptChunks)];
   // Reviewer notes from past claims of the same hospital — lessons only, no values (SYSTEM_4 F3, ai-feedback/memory.js).
   const { block: notes, learnedFrom } = await pastCorrectionNotes(transcriptChunks);
-  const extraSection = extraReadings.length ? ['', 'Extra readings of some pages:', extraReadings.join('\n\n')] : [];
-  const userText = [...(about ? [about] : []), 'Page transcripts:', transcriptChunks.join('\n\n'), ...extraSection, ...(notes ? ['', notes] : [])].join('\n');
-
-  const parsed = dropOutOfRangeEvidence(
-    await synthesizeJson({
+  const ask = async (readings) => {
+    const extraSection = readings.length ? ['', 'Extra readings of some pages:', ...(criticalReadings(readings).length ? [CRITICAL_GUIDANCE] : []), readings.join('\n\n')] : [];
+    const userText = [...(about ? [about] : []), 'Page transcripts:', transcriptChunks.join('\n\n'), ...extraSection, ...(notes ? ['', notes] : [])].join('\n');
+    return dropOutOfRangeEvidence(await synthesizeJson({
       systemPrompt: EXTRACT_FIELDS_PROMPT, userText, jsonSchema: responseSchema, label: 'extract-fields',
       // The answer gets the output reserve the token budget keeps for it: a model caught in a loop is cut off there
       // (→ AnswerCutOffError → a person reads the documents) instead of running for minutes (E3 check 2026-10-15).
       maxTokens: config.llm.outputReserveTokens,
-    })
-  );
-
-  const { fields: checked, schema: readingSchema } = withoutBadDocumentList(parsed, responseSchema);
-  const validate = ajv.compile(readingSchema);
+    }));
+  };
+  let parsed;
+  try {
+    parsed = await ask(extraReadings);
+  } catch (error) {
+    const invalidOutput = error instanceof DocumentsTooLongError || error instanceof SyntaxError || error.message === 'LLM response content is empty' || error.message === 'Unable to parse LLM JSON response';
+    if (!invalidOutput || !criticalReadings(extraReadings).length) throw error;
+    extraReadings = withoutCriticalReadings(extraReadings);
+    parsed = await ask(extraReadings);
+  }
+  let { fields: checked, schema: readingSchema } = withoutBadDocumentList(parsed, responseSchema);
+  let validate = ajv.compile(readingSchema);
+  if (!validate(checked) && criticalReadings(extraReadings).length) {
+    extraReadings = withoutCriticalReadings(extraReadings);
+    parsed = await ask(extraReadings);
+    ({ fields: checked, schema: readingSchema } = withoutBadDocumentList(parsed, responseSchema));
+    validate = ajv.compile(readingSchema);
+  }
   if (!validate(checked)) {
     return { extractedFields: null, schemaValidationError: ajv.errorsText(validate.errors) };
   }
@@ -850,9 +870,10 @@ async function extractFields(transcriptChunks, matchedRoute, extraReadings = [],
   const withRecordDate = withFallback.medical_record?.date !== normalizedFields.medical_record?.date
     ? replaceEvidence(withFallback, 'medical_record.date', null)
     : withFallback;
-  const withDateChecked = checkNoteText(checkRecordDate(withRecordDate, extraReadings), transcriptChunks, extraReadings);
+  const withDateChecked = checkNoteText(checkRecordDate(withRecordDate, extraReadings), transcriptChunks,
+    [...withoutCriticalReadings(extraReadings), ...noteReadings(extraReadings, transcriptChunks)]);
   // A lab voucher off the medical record date: the doctor's note and follow-up period are read too (doctorFollowUp.js).
-  const extractedFields = await readDoctorFollowUp(fillAccountNumberFromText(withDateChecked, transcriptChunks), transcriptChunks);
+  const extractedFields = await readDoctorFollowUpWithEvidence(fillAccountNumberFromText(withDateChecked, transcriptChunks), transcriptChunks, extraReadings);
   return { extractedFields: learnedFrom.length ? { ...extractedFields, learnedFrom } : extractedFields, schemaValidationError: null };
 }
 
@@ -862,7 +883,15 @@ async function extractFields(transcriptChunks, matchedRoute, extraReadings = [],
  *   newChunks / newExtra: the new pages only; allChunks: every page (the doctor's follow-up can need an old one).
  * → { extractedFields, nextCheck: 'member' | 'documents', message }, or null: read the whole claim again, as a first time.
  */
-async function readReplyPages({ previous, documentCheckResult, route, newChunks, newExtra = [], allChunks }) {
+async function readDoctorFollowUpWithEvidence(fields, chunks, readings) {
+  const supplemented = withCriticalReadings(chunks, readings);
+  const result = await readDoctorFollowUp(fields, supplemented);
+  // The existing reader returns the input unchanged on failure. Try the original input once if the optional
+  // evidence made the call fail (including exceeding the text budget); existing no-op cases stay no-ops.
+  return supplemented !== chunks && result === fields ? readDoctorFollowUp(fields, chunks) : result;
+}
+
+async function readReplyPages({ previous, documentCheckResult, route, newChunks, newExtra = [], allChunks, allExtra = newExtra }) {
   let reading;
   try {
     reading = await extractFields(newChunks, route, newExtra, REPLY_PAGES_NOTE);
@@ -878,7 +907,7 @@ async function readReplyPages({ previous, documentCheckResult, route, newChunks,
   if (!merged) return null;
   // The new pages can hold the doctor's note for an old lab voucher, or the other way round. A person's period stays.
   const periodSet = (merged.fields.corrections || []).some((c) => c.item === 'medical_record.follow_up');
-  const extractedFields = periodSet ? merged.fields : await readDoctorFollowUp(merged.fields, allChunks);
+  const extractedFields = periodSet ? merged.fields : await readDoctorFollowUpWithEvidence(merged.fields, allChunks, allExtra);
 
   // Everything on the claim form, and the vouchers (balance, claims on the same date), is used by the member check.
   const member = merged.changed.some((item) => /^(claimant|policy|claim|medical|bank|invoices)\./.test(item));
@@ -1003,7 +1032,7 @@ async function recognizeCase(caseRecord, routes) {
   const settled = Boolean(route) && await memberCheckPassed(caseRecord.id);
   if (settled && complete && allStillThere && newChunks.length) {
     const reply = await readReplyPages({
-      previous, documentCheckResult: caseRecord.documentCheckResult, route, newChunks, newExtra, allChunks: transcriptChunks,
+      previous, documentCheckResult: caseRecord.documentCheckResult, route, newChunks, newExtra, allChunks: transcriptChunks, ...(criticalPhotoOn() ? { allExtra: extraReadings } : {}),
     });
     if (reply) {
       return {
