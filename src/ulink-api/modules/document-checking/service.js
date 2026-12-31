@@ -213,7 +213,7 @@ function missingDocumentItems(result) {
 // The same list is sent once, and once more after each customer reply (owner, 2026-12-29: a wrong document, or a text):
 // the newest email from the customer is part of the key.
 async function queueMissingDocumentsEmail(transaction, caseId, result) {
-  if ((await getSettings()).emailCustomerForDocuments === false) {
+  if ((await getSettings(transaction)).emailCustomerForDocuments === false) {
     await logEvent(transaction, { caseId, newStatus: 'MISSING_DOCUMENT_EMAIL_NOT_SENT', message: DOCUMENT_EMAIL_SKIPPED });
     return;
   }

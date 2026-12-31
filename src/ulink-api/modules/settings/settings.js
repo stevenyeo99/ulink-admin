@@ -95,8 +95,10 @@ const SOURCE_SETTING = { EMAIL: 'emailCasesEnabled', API: 'apiCasesEnabled' };
 // ponytail: in-process copy, right for the one API process we run; with several processes, read per request instead.
 let lastRead = { ...DEFAULTS };
 
-async function getSettings() {
-  const rows = await Setting.findAll({ where: { key: Object.keys(DEFAULTS) } });
+// transaction: pass it when called inside one. The server has one database connection (SUPABASE_DB_POOL_MAX=1), so a read
+// outside the open transaction waits for a second one until it times out, and the transaction rolls back.
+async function getSettings(transaction = null) {
+  const rows = await Setting.findAll({ where: { key: Object.keys(DEFAULTS) }, transaction });
   lastRead = { ...DEFAULTS, ...Object.fromEntries(rows.map((r) => [r.key, r.value])) };
   return lastRead;
 }
