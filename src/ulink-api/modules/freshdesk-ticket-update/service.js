@@ -75,8 +75,8 @@ const newestBarcode = (barcodes) => [...(barcodes || [])].filter((b) => b.barcod
   .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).pop()?.barcodeId ?? null;
 
 // Fields that ULINK production makes mandatory for agents, with the value for a ticket that has none (owner, 2026-12-31).
-// Freshdesk refuses every update of a ticket while one of them is empty (UAT ticket 43: No of Documents, which has no
-// value before the console upload). Sent only while the ticket's field is empty, so a value that Ops typed stays; the
+// Freshdesk refuses a new ticket, and every update of a ticket, while one of them is empty (UAT ticket 43: No of Documents
+// and Case Uploaded By have no value before the console upload). On an update, sent only while the ticket's field is empty, so a value that Ops typed stays; the
 // real value replaces the placeholder once it is known.
 const WHEN_EMPTY = {
   cf_log_amount: '0',
@@ -87,12 +87,9 @@ const WHEN_EMPTY = {
   cf_claimant_name: 'NA',
   cf_no_of_documents: 0,
   cf_claim_amount: 0,
+  cf_case_uploaded_by: STPAI,
 };
 
-// A ticket ULINK opens itself (an API request to the member) needs every mandatory field at once, or production can refuse
-// it and the member gets no email (owner, 2026-12-31). Case Uploaded By is mandatory too, but Freshdesk does not ask for
-// it on an update, so an email ticket gets it at the real upload. It stays STPAI on an API ticket.
-const NEW_TICKET = { ...WHEN_EMPTY, cf_case_uploaded_by: STPAI };
 const TICKET_TYPE = 'Claim Submission';
 
 // The ticket's custom fields: name -> value for this case. A null value is not sent. A new property is one row here
@@ -188,13 +185,13 @@ function apiFacts(own) {
   };
 }
 
-/** The type and custom fields of a new ticket for an API case: { type, fields }. steps: the case's ApiCaseStep rows. */
+/** The type and custom fields of a new ticket for an API case, every mandatory one filled: { type, fields }. steps: the case's ApiCaseStep rows. */
 function newTicketFor(caseRecord, steps) {
   const own = steps.filter((step) => step.status === 'DONE');
   const view = { claimNo: caseRecord.claimNo, tpaCaseNumber: caseRecord.tpaCaseNumber, ...apiCaseView(own) };
   const facts = apiFacts(own);
   const known = Object.entries(API_FIELDS).map(([name, value]) => [name, value(view, facts)]).filter(([, value]) => value != null && value !== '');
-  return { type: TICKET_TYPE, fields: { ...NEW_TICKET, ...Object.fromEntries(known) } };
+  return { type: TICKET_TYPE, fields: { ...WHEN_EMPTY, ...Object.fromEntries(known) } };
 }
 
 function notConfiguredReason() {
