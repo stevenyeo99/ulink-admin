@@ -24,6 +24,8 @@
     { "name": "cf_no_of_documents", "label": "No of Documents", "type": "custom_number" },
     { "name": "cf_claim_amount", "label": "Claim Amount", "type": "custom_number" },
     { "name": "cf_approved_claim_amount", "label": "Approved Claim Amount", "type": "custom_number" },
+    { "name": "cf_log_amount", "label": "LOG Amount", "type": "custom_paragraph" },
+    { "name": "cf_console_barcode", "label": "Console Barcode", "type": "custom_text" },
     { "name": "cf_claim_submitted_date", "label": "Claim Submitted Date", "type": "custom_date" },
     { "name": "cf_complete_claim_date", "label": "Complete Claim Date", "type": "custom_date" },
     { "name": "cf_claims_uploaded_date", "label": "Claims Uploaded Date", "type": "custom_date" },

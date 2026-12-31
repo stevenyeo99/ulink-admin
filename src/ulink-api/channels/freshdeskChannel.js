@@ -301,9 +301,10 @@ async function saveDraft(submission, draft) {
 /**
  * Set a ticket's status (by name), type (a Type choice) and custom fields (cf_* name -> value). Sends a PUT only for
  * what differs from the live ticket, so a repeat call changes nothing. A null or empty value is left out: it never
- * clears a field. Returns 'updated' or 'unchanged'.
+ * clears a field. whenEmpty: values for fields that are empty on the ticket and have none in fields. Returns 'updated' or
+ * 'unchanged'.
  */
-async function updateTicket(ticketId, { status, type, fields = {} }) {
+async function updateTicket(ticketId, { status, type, fields = {}, whenEmpty = {} }) {
   const ticket = await freshdesk.get(`/tickets/${ticketId}`);
   const change = {};
   // A status the account does not have must not hold back the type and fields: they go, then the error is raised.
@@ -317,8 +318,10 @@ async function updateTicket(ticketId, { status, type, fields = {} }) {
     }
   }
   if (type && ticket.type !== type) change.type = type;
-  const customFields = Object.fromEntries(Object.entries(fields)
-    .filter(([name, value]) => value != null && value !== '' && String(ticket.custom_fields?.[name] ?? '') !== String(value)));
+  const empty = (value) => value == null || value === '';
+  const defaults = Object.entries(whenEmpty).filter(([name]) => empty(fields[name]) && empty(ticket.custom_fields?.[name]));
+  const customFields = Object.fromEntries([...Object.entries(fields), ...defaults]
+    .filter(([name, value]) => !empty(value) && String(ticket.custom_fields?.[name] ?? '') !== String(value)));
   if (Object.keys(customFields).length) change.custom_fields = customFields;
   if (Object.keys(change).length) await freshdesk.put(`/tickets/${ticketId}`, change);
   if (statusError) throw statusError;

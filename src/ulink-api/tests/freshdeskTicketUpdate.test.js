@@ -1,7 +1,7 @@
 // modules/freshdesk-ticket-update + channels/freshdeskChannel.js updateTicket: the ticket follows the email case.
 jest.mock('../config', () => ({ channel: { driver: 'freshdesk' }, freshdesk: { domain: 'x.freshdesk.com', apiKey: 'k' } }));
 jest.mock('../db/models', () => ({ EmailMessage: {}, Case: {}, EmailThread: {}, ApiCaseStep: {} }));
-const { ticketUpdateFor, statusSent } = require('../modules/freshdesk-ticket-update/service');
+const { ticketUpdateFor, statusSent, newestBarcode } = require('../modules/freshdesk-ticket-update/service');
 const { updateTicket } = require('../channels/freshdeskChannel');
 
 const extractedFields = {
@@ -70,6 +70,7 @@ it('fills each field once its source has a value', () => {
     cf_no_of_documents: null,
     cf_claims_uploaded_date: null,
     cf_case_uploaded_by: null,
+    cf_console_barcode: null,
     cf_claim_number: null,
     cf_case_done_by: null,
     cf_case_approved_by: null,
@@ -92,6 +93,18 @@ it('fills each field once its source has a value', () => {
   });
   expect(ticketUpdateFor(caseAt('CSR_SENT', { claimNo: 'CL-9' }), facts).fields.cf_case_approved_by).toBe('STPAI');
   expect(ticketUpdateFor(caseAt('CLAIM_APPROVED', { claimNo: 'CL-9' }), facts).fields.cf_case_approved_by).toBe('STPAI');
+});
+
+// Mandatory for agents in ULINK production (owner, 2026-12-31): LOG Amount 0, Console Barcode NA until there is one.
+it('gives the newest console barcode, and 0 / NA for a ticket field that is empty', () => {
+  const barcodes = [{ barcodeId: 'B2', createdAt: '2026-12-03T04:00:00Z' }, { barcodeId: 'B1', createdAt: '2026-12-03T03:00:00Z' }];
+  expect(newestBarcode(barcodes)).toBe('B2');
+  expect(newestBarcode([])).toBeNull();
+  const email = ticketUpdateFor(caseAt('CLAIM_CREATED', { consoleBarcode: 'B1', consoleUploadResult: { barcodes } }));
+  expect(email.fields.cf_console_barcode).toBe('B2');
+  expect(email.whenEmpty).toEqual({ cf_log_amount: '0', cf_console_barcode: 'NA' });
+  expect(ticketUpdateFor(caseAt('CLAIM_CREATED', { consoleBarcode: 'F1' })).fields.cf_console_barcode).toBe('F1'); // folder method
+  expect(ticketUpdateFor({ ...caseAt('API_CLAIM_REVISED'), source: 'API', recognizedType: 'x' }, { barcode: 'A9' }).fields.cf_console_barcode).toBe('A9');
 });
 
 it('names the company and policy holder from the form, by the IAS policy holder type', () => {
@@ -209,6 +222,19 @@ describe('updateTicket', () => {
     });
     expect(result).toBe('updated');
     expect(puts()).toEqual([{ status: 8, type: 'Claim Submission', custom_fields: { cf_policy_number: 'P-1' } }]);
+  });
+
+  it('whenEmpty: only for a field that is empty on the ticket and has no value of its own', async () => {
+    const whenEmpty = { cf_log_amount: '0', cf_console_barcode: 'NA' };
+    fakeFreshdesk({ id: 4, status: 2, custom_fields: { cf_log_amount: null, cf_console_barcode: null } });
+    await updateTicket(4, { fields: { cf_console_barcode: null }, whenEmpty });
+    expect(puts()).toEqual([{ custom_fields: whenEmpty }]);
+
+    fakeFreshdesk({ id: 4, status: 2, custom_fields: { cf_log_amount: '50000', cf_console_barcode: 'NA' } }); // Ops typed an amount
+    await updateTicket(4, { fields: { cf_console_barcode: 'B2' }, whenEmpty });
+    expect(puts()).toEqual([{ custom_fields: { cf_console_barcode: 'B2' } }]);
+    fakeFreshdesk({ id: 4, status: 2, custom_fields: { cf_log_amount: '0', cf_console_barcode: 'B2' } });
+    expect(await updateTicket(4, { fields: { cf_console_barcode: null }, whenEmpty })).toBe('unchanged');
   });
 
   it('sends no PUT when the ticket already shows it', async () => {

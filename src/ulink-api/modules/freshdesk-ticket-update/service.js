@@ -70,6 +70,14 @@ function rounded(value) {
   return value != null && value !== '' && Number.isFinite(number) ? Math.round(number) : null;
 }
 
+// The barcode the console made last (the IAS claim's main barcode is the first one, shared/barcodeFields.js).
+const newestBarcode = (barcodes) => [...(barcodes || [])].filter((b) => b.barcodeId)
+  .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).pop()?.barcodeId ?? null;
+
+// Fields that ULINK production makes mandatory for agents, with the value for a ticket that has none (owner, 2026-12-31).
+// Sent only while the ticket's field is empty, so a value that Ops typed stays.
+const WHEN_EMPTY = { cf_log_amount: '0', cf_console_barcode: 'NA' };
+
 // The ticket's custom fields: name -> value for this case. A null value is not sent. A new property is one row here
 // (and the field in Freshdesk, scripts/freshdeskTicketFields.json). Names match ULINK production.
 const FIELDS = {
@@ -104,6 +112,8 @@ const FIELDS = {
   cf_no_of_documents: (c) => c.consoleUploadResult?.pageCount,
   cf_claims_uploaded_date: (c) => dateOf(c.consoleUploadResult?.completedAt),
   cf_case_uploaded_by: (c) => (c.consoleUploadResult ? STPAI : null),
+  // The folder upload method has one barcode of our own, on the case.
+  cf_console_barcode: (c) => newestBarcode(c.consoleUploadResult?.barcodes) ?? c.consoleBarcode,
   cf_claim_number: (c) => c.claimNo,
   cf_case_done_by: (c) => (c.claimNo ? STPAI : null),
   // Every approved claim: STP (CSR_SENT) and non-STP once JD3 approved it in IAS (CLAIM_APPROVED) (owner, 2026-12-15).
@@ -120,16 +130,17 @@ const API_FIELDS = {
   cf_no_of_documents: (c, facts) => facts.pageCount,
   cf_claims_uploaded_date: () => null,
   cf_case_uploaded_by: () => null,
+  cf_console_barcode: (c, facts) => facts.barcode,
   cf_case_done_by: (c) => (API_DONE.includes(c.currentStatus) ? STPAI : null),
   cf_case_approved_by: (c) => (['API_CSR_SENT', 'API_CLAIM_APPROVED'].includes(c.currentStatus) ? STPAI : null),
 };
 
 /**
- * What the ticket must show for this case: { status, type, fields }.
+ * What the ticket must show for this case: { status, type, fields, whenEmpty } (whenEmpty: fields sent only while empty).
  * facts: what the case row does not hold, read with it: receivedAt (the ticket's first email), completedAt (the
  * first MEMBER_VERIFIED event, all document checks passed; API: the first API_DOCUMENTS_VERIFIED) and statusSent (this
- * step already sent the ticket status for the case's current status). API only: submittedDate (IAS crtDate) and
- * pageCount (console pages downloaded). An API caseRecord carries its job outputs (apiCaseView) on the row's names.
+ * step already sent the ticket status for the case's current status). API only: submittedDate (IAS crtDate),
+ * pageCount (console pages downloaded) and barcode (the newest console barcode). An API caseRecord carries its job outputs (apiCaseView) on the row's names.
  */
 function ticketUpdateFor(caseRecord, facts = {}) {
   if (notAClaimYet(caseRecord)) return { status: null, type: null, fields: {} };
@@ -139,6 +150,7 @@ function ticketUpdateFor(caseRecord, facts = {}) {
     status: facts.statusSent || !mapped ? null : rounded(caseRecord.payAmt) === 0 ? REJECTED : mapped,
     type: 'Claim Submission',
     fields: Object.fromEntries(Object.entries(api ? API_FIELDS : FIELDS).map(([name, value]) => [name, value(caseRecord, facts) ?? null])),
+    whenEmpty: WHEN_EMPTY,
   };
 }
 
@@ -217,6 +229,9 @@ async function casesWithTickets(source) {
     // Each download lists every console submission of the case, with its image count (expected): the latest is the total.
     const download = own.filter((step) => step.job === 'api-material-download' && Array.isArray(step.output?.documents))
       .sort((a, b) => a.createdAt - b.createdAt).pop();
+    // The console's own submissions, and the case-page uploads sent there.
+    const barcodes = own.flatMap((step) => (step.job === 'api-material-download' ? step.output?.documents
+      : step.job === 'api-console-barcode' ? step.output?.barcodes : null) || []);
     return {
       caseRecord: { ...caseRecord.get({ plain: true }), ...apiCaseView(own) },
       ticketId: ticketMessage.messageId.slice('fd-ticket:'.length),
@@ -224,6 +239,7 @@ async function casesWithTickets(source) {
         ...facts,
         submittedDate: typeof crtDate === 'string' ? crtDate.slice(0, 10) : null,
         pageCount: download ? download.output.documents.reduce((sum, doc) => sum + (doc.expected || 0), 0) : null,
+        barcode: newestBarcode(barcodes),
       },
     };
   });
@@ -258,4 +274,4 @@ async function run({ source = 'EMAIL' } = {}) {
   return summary;
 }
 
-module.exports = { run, notConfiguredReason, ticketUpdateFor, statusSent };
+module.exports = { run, notConfiguredReason, ticketUpdateFor, statusSent, newestBarcode };

@@ -44,6 +44,8 @@ You set up an account with `src/ulink-api/scripts/freshdeskSetup.js`. It reads t
 | Case Done By | `cf_case_done_by` | dropdown: STPAI | 68000850119 |
 | Case Approved By | `cf_case_approved_by` | dropdown: STPAI | 68000850120 |
 | Dental or Vision | `cf_dental_or_vision` | dropdown: Dental Claim, Vision Claim, None | 68000850121 |
+| LOG Amount | `cf_log_amount` | paragraph | created 2026-12-31 |
+| Console Barcode | `cf_console_barcode` | text | created 2026-12-31 |
 
 Statuses added on the trial: JD1-Pending Doc (8, SLA timer stops), JD2-Voided (9), JD2-Pending Approval (10), JD3-Approved (11). JD2-Rejected was added on 2026-12-21 (SLA timer runs). It was renamed to JD3-Rejected (12) on 2026-12-22. Open (2) is the Freshdesk default. Type choice added: Claim Submission (12). Status numbers differ per account, so the code finds a status by its name.
 
@@ -189,3 +191,4 @@ If the database write that records a sent status fails after the ticket PUT, the
 | 2026-12-14 | 6 review | 3 findings. Fixed: the query loads only real status changes and this step's own records, so member review rechecks no longer pile up events. Fixed: Approved Claim Amount needs a claim number, so an STP claim that IAS rejected stays empty. Kept as a known limit: a failed record after a successful status PUT resends the status once. |
 | 2026-12-15 | 6 | Approved Claim Amount reads `Case.payAmt` (IAS `PAY_AMT`) for STP and non-STP claims. `CLAIM_APPROVED` (non-STP, JD3 approved it in IAS, found by the crontab job `ias-claim-approval`) gives JD3-Approved. A case with no amount sends nothing, so a value already on the ticket stays. |
 | 2026-12-15 | 6 | Case Approved By is STPAI for every approved claim, also non-STP at `CLAIM_APPROVED` (owner). JD1-Pending Doc stays set by the pipeline at release. Open after a customer reply is a Freshdesk automation, added to the steps before production. |
+| 2026-12-31 | 6 | LOG Amount and Console Barcode added (owner), because production makes them mandatory for agents. LOG Amount gets 0 and Console Barcode gets NA, only while the ticket field is empty. Console Barcode then gets the newest console barcode of the case. STPAI added to the three "By" dropdowns in production. |
