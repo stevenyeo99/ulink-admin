@@ -75,22 +75,24 @@ const newestBarcode = (barcodes) => [...(barcodes || [])].filter((b) => b.barcod
   .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).pop()?.barcodeId ?? null;
 
 // Fields that ULINK production makes mandatory for agents, with the value for a ticket that has none (owner, 2026-12-31).
-// Sent only while the ticket's field is empty, so a value that Ops typed stays.
-const WHEN_EMPTY = { cf_log_amount: '0', cf_console_barcode: 'NA' };
-
-// A ticket ULINK opens itself (an API request to the member) needs every mandatory field at once, or production can refuse
-// it and the member gets no email (owner, 2026-12-31). A value not known yet gets its placeholder; the ticket update
-// replaces it later. Case Uploaded By stays STPAI on an API ticket.
-const NEW_TICKET = {
-  ...WHEN_EMPTY,
+// Freshdesk refuses every update of a ticket while one of them is empty (UAT ticket 43: No of Documents, which has no
+// value before the console upload). Sent only while the ticket's field is empty, so a value that Ops typed stays; the
+// real value replaces the placeholder once it is known.
+const WHEN_EMPTY = {
+  cf_log_amount: '0',
+  cf_console_barcode: 'NA',
   cf_company_name: 'NA',
   cf_member_name: 'NA',
   cf_policy_number: 'NA',
   cf_claimant_name: 'NA',
   cf_no_of_documents: 0,
   cf_claim_amount: 0,
-  cf_case_uploaded_by: STPAI,
 };
+
+// A ticket ULINK opens itself (an API request to the member) needs every mandatory field at once, or production can refuse
+// it and the member gets no email (owner, 2026-12-31). Case Uploaded By is mandatory too, but Freshdesk does not ask for
+// it on an update, so an email ticket gets it at the real upload. It stays STPAI on an API ticket.
+const NEW_TICKET = { ...WHEN_EMPTY, cf_case_uploaded_by: STPAI };
 const TICKET_TYPE = 'Claim Submission';
 
 // The ticket's custom fields: name -> value for this case. A null value is not sent. A new property is one row here

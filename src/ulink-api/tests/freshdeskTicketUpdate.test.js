@@ -102,7 +102,7 @@ it('gives the newest console barcode, and 0 / NA for a ticket field that is empt
   expect(newestBarcode([])).toBeNull();
   const email = ticketUpdateFor(caseAt('CLAIM_CREATED', { consoleBarcode: 'B1', consoleUploadResult: { barcodes } }));
   expect(email.fields.cf_console_barcode).toBe('B2');
-  expect(email.whenEmpty).toEqual({ cf_log_amount: '0', cf_console_barcode: 'NA' });
+  expect(email.whenEmpty).toMatchObject({ cf_log_amount: '0', cf_console_barcode: 'NA' });
   expect(ticketUpdateFor(caseAt('CLAIM_CREATED', { consoleBarcode: 'F1' })).fields.cf_console_barcode).toBe('F1'); // folder method
   expect(ticketUpdateFor({ ...caseAt('API_CLAIM_REVISED'), source: 'API', recognizedType: 'x' }, { barcode: 'A9' }).fields.cf_console_barcode).toBe('A9');
 });
@@ -259,6 +259,22 @@ describe('updateTicket', () => {
     expect(puts()).toEqual([{ custom_fields: { cf_console_barcode: 'B2' } }]);
     fakeFreshdesk({ id: 4, status: 2, custom_fields: { cf_log_amount: '0', cf_console_barcode: 'B2' } });
     expect(await updateTicket(4, { fields: { cf_console_barcode: null }, whenEmpty })).toBe('unchanged');
+  });
+
+  // UAT ticket 43 (2026-12-31): Freshdesk refused the whole update, because No of Documents had no value before the upload.
+  it('an email ticket before the console upload gets every field that Freshdesk asks for on an update', async () => {
+    const asked = ['cf_company_name', 'cf_policy_number', 'cf_claimant_name', 'cf_no_of_documents', 'cf_claim_amount', 'cf_member_name', 'cf_log_amount', 'cf_console_barcode'];
+    fakeFreshdesk({ id: 43, status: 2, custom_fields: {} });
+    await updateTicket(43, ticketUpdateFor(caseAt('DOCUMENTS_REVIEW')));
+    const sent = puts()[0].custom_fields;
+    expect(asked.filter((name) => sent[name] == null || sent[name] === '')).toEqual([]);
+    expect(sent).toMatchObject({ cf_no_of_documents: 0, cf_company_name: 'NA', cf_policy_number: 'P-1' });
+    expect(sent).not.toHaveProperty('cf_case_uploaded_by');
+
+    // After the upload, the real count replaces the 0.
+    fakeFreshdesk({ id: 43, status: 2, type: 'Claim Submission', custom_fields: sent });
+    await updateTicket(43, ticketUpdateFor(caseAt('DOCUMENTS_UPLOADED', { consoleUploadResult: { pageCount: 7 } })));
+    expect(puts()[0].custom_fields).toMatchObject({ cf_no_of_documents: 7, cf_case_uploaded_by: 'STPAI' });
   });
 
   it('sends no PUT when the ticket already shows it', async () => {

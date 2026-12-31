@@ -193,9 +193,9 @@ Environment: UAT API, `CHANNEL_DRIVER=freshdesk`, Freshdesk `ulinkassist.freshde
 
 | # | Test | Checks | Status | Date | Result |
 |---|------|--------|--------|------|--------|
-| 12 | Email, missing documents | LOG Amount 0, Console Barcode NA, JD1-Pending Doc before any upload | Not run | | |
+| 12 | Email, missing documents | LOG Amount 0, Console Barcode NA, JD1-Pending Doc before any upload | In progress | 2026-12-31 | Ticket 43 (Su Yin Mon): intake, reading, member check and the held request are correct. The ticket update failed with status 400, because No of Documents was empty. Fixed: every mandatory field gets a placeholder while it is empty. Waits for the new API build on UAT. |
 | 13 | Email, documents complete | The barcode replaces NA, STPAI fields, JD2-Pending Approval | Not run | | |
-| 14 | API, request to the member | A new ticket opens with every mandatory field | Not run | | |
+| 14 | API, request to the member | A new ticket opens with every mandatory field | Pass | 2026-12-31 | AYA-CL-26043766 (claim 2610110035): ticket 42 opened in the group AYA SOMPO with all mandatory fields, then JD1-Pending Doc. Case at `API_CLAIM_SUSPENDED`. Freshdesk accepted the ticket without the Company field. |
 | 15 | API, no documents at all | A new ticket opens with placeholders | Not run | | |
 | 16 | API, documents complete | Real values replace the placeholders, JD2-Pending Approval | Not run | | |
 | 17 | Values that Ops typed | LOG Amount stays, a status set by hand stays | Not run | | |
