@@ -17,6 +17,7 @@ const { pastCorrectionNotes } = require('../ai-feedback/memory');
 const { readDoctorFollowUp } = require('./doctorFollowUp');
 const { burmeseOcrText } = require('./burmeseOcr');
 const { turnedReading, ORIENTATION_PROMPT } = require('./sidewaysPage');
+const { checkNoteText } = require('./noteText');
 const { readPageDates, pageDatesOn, datesReading, datesByPage, datesLike, recordDateDoubt, toIsoDate, PAGE_DATES_PROMPT } = require('./pageDates');
 const { MEDICAL_KINDS } = require('../document-checking/checklist');
 const { mergeReading, keepDecided } = require('./replyMerge');
@@ -849,7 +850,7 @@ async function extractFields(transcriptChunks, matchedRoute, extraReadings = [],
   const withRecordDate = withFallback.medical_record?.date !== normalizedFields.medical_record?.date
     ? replaceEvidence(withFallback, 'medical_record.date', null)
     : withFallback;
-  const withDateChecked = checkRecordDate(withRecordDate, extraReadings);
+  const withDateChecked = checkNoteText(checkRecordDate(withRecordDate, extraReadings), transcriptChunks, extraReadings);
   // A lab voucher off the medical record date: the doctor's note and follow-up period are read too (doctorFollowUp.js).
   const extractedFields = await readDoctorFollowUp(fillAccountNumberFromText(withDateChecked, transcriptChunks), transcriptChunks);
   return { extractedFields: learnedFrom.length ? { ...extractedFields, learnedFrom } : extractedFields, schemaValidationError: null };

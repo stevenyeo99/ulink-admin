@@ -72,4 +72,5 @@ it("the claim form's code still counts when the doctor's note gave another one",
   expect(decide({ lines, diagCode: 'R50.9', formDiagCode: 'J06.9', diagnosisConflict: true }).reasons)
     .toEqual(["The claim form gives another diagnosis (J06.9) than the doctor's note (R50.9) — a person approves."]);
   expect(decide({ lines, diagCode: 'J06.9', formDiagCode: 'J06.0' }).isStp).toBe(true);
+  expect(decide({ lines, diagCode: 'J06.9', noteNotOnPage: true })).toMatchObject({ isStp: false, reasons: [expect.stringContaining("could not read the doctor's note")] });
 });

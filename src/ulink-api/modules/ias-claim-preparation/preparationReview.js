@@ -5,12 +5,12 @@
 
 const unsure = (confidence, threshold) => typeof confidence === 'number' && confidence <= threshold;
 
-// The default code (R69), the pick at or below the threshold, or a code from the doctor's note when the claim form
+// The default code (R69), the pick at or below the threshold, a doctor's note the AI could not read (noteNotOnPage), or a code from the doctor's note when the claim form
 // clearly gives one of another category (fromMedicalRecord.otherFormPick). A code a person chose is decided, and so is a code a
 // ULINK rule set from the benefit (diagnosisRules.js, rule.set).
 function diagnosisUnsure(diagnosis, threshold) {
   if (!diagnosis || diagnosis.chosen || diagnosis.rule?.set) return false;
-  return Boolean(diagnosis.defaulted) || Boolean(diagnosis.fromMedicalRecord?.otherFormPick) || unsure(diagnosis.confidence, threshold);
+  return Boolean(diagnosis.defaulted) || Boolean(diagnosis.noteNotOnPage) || Boolean(diagnosis.fromMedicalRecord?.otherFormPick) || unsure(diagnosis.confidence, threshold);
 }
 
 // No benefit, no head where the member's plan has heads for that type, or the pick at or below the threshold.

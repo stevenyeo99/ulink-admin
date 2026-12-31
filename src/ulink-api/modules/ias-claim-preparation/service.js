@@ -45,9 +45,14 @@ const aiFirstPick = (ai) => (ai && 'aiPick' in ai ? ai.aiPick : ai?.pick) ?? nul
 const categoryOf = (pick) => String(pick.pick?.diagCode || '').split('.')[0];
 const vagueFormPick = (pick) => pick.defaulted || VAGUE_FORM_CODES.has(categoryOf(pick));
 
+// A note text that is not on the medical pages (claim-recognition/noteText.js) was not read from the note: it gives no
+// code, and a person reads the note (owner 2026-12-31: the code comes from the doctor's note).
 async function pickFromMedicalRecord(record, formPick) {
   const noteText = record?.present === true ? record.diagnosis_or_treatment?.trim() : null;
   const formVague = vagueFormPick(formPick);
+  if (noteText && record.note_not_on_page && !formPick.chosen && !formPick.rule) {
+    return { ...formPick, noteNotOnPage: true, reason: ['The AI could not read the doctor\'s note, so this code comes from the claim form: read the note and choose the code.', formPick.reason].filter(Boolean).join(' ') };
+  }
   if (!noteText || formPick.chosen || formPick.rule || (record.legible === false && !formVague)) return formPick;
   try {
     const searchedAs = await mainDiagnosisTerm(noteText);
@@ -175,7 +180,7 @@ async function checkCase(caseRecord) {
   const claimPrepMeta = {
     // text: what the pick actually searched with (English); translation: the Burmese original, when translated.
     // doctorNote: what the AI read on the doctor's note, shown to the reviewer next to the code.
-    diagnosis: { text: diagnosisText || null, source, translation, ...diagnosisPick, doctorNote: doctorNoteOf(extractedFields) },
+    diagnosis: { text: diagnosisText || null, source, translation, ...diagnosisPick, doctorNote: extractedFields.medical_record?.note_not_on_page ? null : doctorNoteOf(extractedFields) },
     lines: lineMeta,
   };
 
@@ -207,6 +212,7 @@ async function checkCase(caseRecord) {
     // A person's choice keeps the AI pick's fields (aiPick): their code is decided, not the note's.
     diagnosisFromMedicalRecord: Boolean(diagnosisPick.fromMedicalRecord && !diagnosisPick.chosen),
     formDiagCode: (!diagnosisPick.chosen && diagnosisPick.fromMedicalRecord?.formCode) || null,
+    noteNotOnPage: Boolean(!diagnosisPick.chosen && diagnosisPick.noteNotOnPage),
     diagnosisConflict: Boolean(!diagnosisPick.chosen && diagnosisPick.fromMedicalRecord?.otherFormPick),
     // Vouchers the AI read vitamins / supplements on, or a person rejected them on (SYSTEM_4 E4-10) — numbered like the
     // document check's line.

@@ -545,7 +545,7 @@ function preparationLines(claimPrepMeta, isStp) {
       ].filter(Boolean).join(' ') || null,
       confidence: formatConfidence(diagnosis.confidence),
       verified: diagnosis.translation ? `${VERIFIED.AI}, AI translated` : VERIFIED.AI,
-      review: diagnosis.defaulted || otherFormPick ? REVIEW.AI_UNSURE : lowConfidenceReview(diagnosis.confidence),
+      review: diagnosis.defaulted || otherFormPick || diagnosis.noteNotOnPage ? REVIEW.AI_UNSURE : lowConfidenceReview(diagnosis.confidence),
     }));
   }
 

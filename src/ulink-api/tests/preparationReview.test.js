@@ -263,6 +263,27 @@ describe("diagnosis from the doctor's note", () => {
     expect(pickDiagnosis).not.toHaveBeenCalled();
   });
 
+  // Owner 2026-12-31 (UAT AYA-CL-26041363): the claim form's words saved as the doctor's note must not decide the code.
+  it('a note text that is not on the medical pages gives no code: a person reads the note, never STP', async () => {
+    pickDiagnosis.mockResolvedValueOnce(FEVER);
+    const c = withNote('c/o fever x 1 day');
+    c.extractedFields.medical_record.note_not_on_page = true;
+    const { claimPrepMeta } = await checkCase(c);
+    expect(mainDiagnosisTerm).not.toHaveBeenCalled();
+    expect(claimPrepMeta.diagnosis.fromMedicalRecord).toBeUndefined();
+    expect(diagnosisUnsure(claimPrepMeta.diagnosis, 0.7)).toBe(true);
+    expect(stpDecision).toHaveBeenCalledWith(expect.objectContaining({ noteNotOnPage: true }));
+    const line = diagnosisLine(claimPrepMeta);
+    expect(line.why).toContain("The AI could not read the doctor's note");
+    expect(line.why).not.toContain("Doctor's note says");
+    expect(line.review).toBeTruthy();
+
+    const chosen = { diagCode: 'R50.9', diagDesc: 'Fever, unspecified', source: 'ဓမ္မတာ\nဓမ္မတာ', aiPick: claimPrepMeta.diagnosis };
+    const decided = await checkCase({ ...c, preparationChoice: { diagnosis: chosen, benefits: [], by: 'ulink', comment: 'read the note' } });
+    expect(diagnosisUnsure(decided.claimPrepMeta.diagnosis, 0.7)).toBe(false);
+    expect(stpDecision).toHaveBeenLastCalledWith(expect.objectContaining({ noteNotOnPage: false }));
+  });
+
   it('an unsure code from the note waits for a person', async () => {
     pickDiagnosis.mockResolvedValueOnce(R69).mockResolvedValueOnce({ ...FEVER, confidence: 0.6 });
     const prepared = await checkCase(withNote('c/o fever x 1 day'));

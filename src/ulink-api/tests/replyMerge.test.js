@@ -87,6 +87,19 @@ describe('the merge', () => {
     expect(text(note({ date: '2026-10-08' }))).toBe('Myopia');
   });
 
+  it('a text that was not on the medical pages gives way to a new note\'s, and the mark goes with the text', () => {
+    const marked = claim();
+    marked.medical_record.note_not_on_page = true;
+    const note = (over) => reading('consultation_note', { medical_record: { present: true, date: '2026-10-08', diagnosis_or_treatment: 'Conjunctivitis', ...over } });
+    expect(merge(marked, note()).fields.medical_record).toMatchObject({ diagnosis_or_treatment: 'Conjunctivitis', note_not_on_page: false });
+    expect(merge(marked, note()).differences).toEqual([]);
+    // A note of another visit does not decide this claim's code: the old text and its mark stay.
+    expect(merge(marked, note({ date: '2026-06-01' })).fields.medical_record).toMatchObject({ diagnosis_or_treatment: 'Myopia', note_not_on_page: true });
+    expect(merge(marked, note({ diagnosis_or_treatment: null })).fields.medical_record).toMatchObject({ diagnosis_or_treatment: 'Myopia', note_not_on_page: true });
+    const newDate = note({ date: '2026-10-10', note_not_on_page: true });
+    expect(merge(claim(), newDate, ['TREATMENT_DATE_INCONSISTENT']).fields.medical_record.note_not_on_page).toBe(true);
+  });
+
   it('a value nobody asked for, or one a person corrected, is kept and the difference listed', () => {
     const read = reading('consultation_note', { medical_record: { present: true, date: '2026-10-12' } });
     expect(merge(claim(), read).differences).toMatchObject([{ item: 'medical_record.date', kept: '2026-10-08', read: '2026-10-12', page: PAGE }]);

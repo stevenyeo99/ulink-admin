@@ -137,18 +137,21 @@ function mergeReading(previous, reading, { pages, openCodes = [] }) {
         else if (RECORD_LABELS[path] && !empty(record[key]) && !sameValue(path, valueAt(fields, path) ?? '', record[key])) differs(path, RECORD_LABELS[path], medicalPage);
       }
     } else {
+      // The text belongs to the note whose date is saved (extract-fields.md): a new note's date brings its own text (the
+      // date comes first below). A page without any (a dated eye test slip) does not erase the text already read. A text
+      // that is not on the medical pages (note_not_on_page, noteText.js) gives way to a new one of the same note.
+      const textPath = 'medical_record.diagnosis_or_treatment';
+      const newNoteText = () => !byPerson.has(textPath) && (changed.includes('medical_record.date')
+        || (fields.medical_record.note_not_on_page && (empty(record.date) || record.date === fields.medical_record.date)));
       for (const key of ['patient_name', 'doctor_name', 'hospital_or_clinic_name', 'date', 'diagnosis_or_treatment']) {
         const path = `medical_record.${key}`;
         const kept = valueAt(fields, path);
         if (empty(record[key])) continue;
-        if (empty(kept) || (wanted(path) && !sameValue(path, kept, record[key]))) take(path);
+        if (empty(kept) || (wanted(path) && !sameValue(path, kept, record[key])) || (path === textPath && newNoteText())) take(path);
         else if (RECORD_LABELS[path] && !sameValue(path, kept, record[key])) differs(path, RECORD_LABELS[path], medicalPage);
       }
-      // The text belongs to the note whose date is saved (extract-fields.md): a new note's date brings its own text.
-      // A page without any (a dated eye test slip) does not erase the text already read.
-      const textPath = 'medical_record.diagnosis_or_treatment';
-      if (changed.includes('medical_record.date') && !changed.includes(textPath) && !byPerson.has(textPath)
-        && !empty(record.diagnosis_or_treatment)) take(textPath);
+      // The mark goes with the text.
+      if (changed.includes(textPath)) fields.medical_record.note_not_on_page = record.note_not_on_page === true;
       // A clear copy of a record that could not be read.
       if (record.legible === true && fields.medical_record.legible !== true) take('medical_record.legible');
     }
