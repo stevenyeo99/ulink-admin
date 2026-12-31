@@ -245,3 +245,59 @@ describe('extractFields', () => {
     expect(extractedFields.medical_record.date).toBe('2026-05-25');
   });
 });
+
+describe('optional critical photo evidence in the actual shared extraction entry point', () => {
+  const config = require('../config');
+  const { criticalReading } = require('../modules/claim-recognition/criticalPhotoReading');
+  const { readDoctorFollowUp } = require('../modules/claim-recognition/doctorFollowUp');
+  const { DocumentsTooLongError } = require('../modules/claim-recognition/llmClient');
+  const previousSetting = config.claimRecognition.criticalPhotoReading;
+  const label = '[synthetic.pdf - page 1]';
+  const chunks = [label + '\nMedical record: unclear handwriting'];
+  const critical = [
+    { document: 'medical_record', field: 'medical_date', raw: '17.5.26', where: 'top' },
+    { document: 'medical_record', field: 'doctor_note', raw: 'Cough; review after 1 week', where: 'clinical note' },
+    { document: 'medical_record', field: 'patient_name', raw: 'Fictional Patient', where: 'patient label' },
+    { document: 'medical_record', field: 'doctor_name', raw: 'Dr Fictional', where: 'named stamp' },
+  ];
+  const extra = [criticalReading(label, critical)];
+  const result = { medical_record: { present: true, legible: true, presence_confidence: 0.9, date: '2026-05-17' }, field_evidence: [] };
+  const route = { extractionSchema: { type: 'object', required: ['medical_record'] } };
+  beforeEach(() => { config.claimRecognition.criticalPhotoReading = true; });
+  afterEach(() => { config.claimRecognition.criticalPhotoReading = previousSetting; });
+
+  it('passes new evidence only for the named source and clinical fields, including follow-up', async () => {
+    synthesizeJson.mockResolvedValueOnce(result);
+    const { extractedFields } = await extractFields(chunks, route, extra);
+    expect(extractedFields.medical_record.date).toBe('2026-05-17');
+    expect(synthesizeJson.mock.calls[0][0].userText).toContain('Critical fields read independently');
+    expect(synthesizeJson.mock.calls[0][0].userText).toContain('Dr Fictional');
+    expect(readDoctorFollowUp.mock.calls[0][1].join('\n')).toContain('review after 1 week');
+    expect(readDoctorFollowUp.mock.calls[0][1].join('\n')).not.toContain('Fictional Patient');
+  });
+
+  it('falls back to the original extraction when added evidence makes the context too long', async () => {
+    synthesizeJson.mockRejectedValueOnce(new DocumentsTooLongError()).mockResolvedValueOnce(result);
+    const out = await extractFields(chunks, route, extra);
+    expect(out.schemaValidationError).toBeNull();
+    expect(synthesizeJson).toHaveBeenCalledTimes(2);
+    expect(synthesizeJson.mock.calls[1][0].userText).not.toContain('Critical fields read independently');
+    expect(readDoctorFollowUp.mock.calls[0][1]).toEqual(chunks);
+  });
+
+  it('falls back to the original extraction if the supplemented model returns invalid JSON', async () => {
+    synthesizeJson.mockRejectedValueOnce(new SyntaxError('not JSON')).mockResolvedValueOnce(result);
+    const out = await extractFields(chunks, route, extra);
+    expect(out.schemaValidationError).toBeNull();
+    expect(synthesizeJson).toHaveBeenCalledTimes(2);
+    expect(synthesizeJson.mock.calls[1][0].userText).not.toContain('Critical fields read independently');
+  });
+
+  it('falls back to the original extraction if the supplemental answer fails the route schema', async () => {
+    synthesizeJson.mockResolvedValueOnce({}).mockResolvedValueOnce(result);
+    const out = await extractFields(chunks, route, extra);
+    expect(out.schemaValidationError).toBeNull();
+    expect(synthesizeJson).toHaveBeenCalledTimes(2);
+    expect(synthesizeJson.mock.calls[1][0].userText).not.toContain('Critical fields read independently');
+  });
+});

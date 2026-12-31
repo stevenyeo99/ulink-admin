@@ -159,3 +159,26 @@ describe('a reply or an upload on a case already read', () => {
     expect(result).toMatchObject({ nextStatus: 'API_RECOGNIZED', output: { extractedFields: { full: true, kept: true } } });
   });
 });
+
+it('keeps previous clinical photo evidence available for a follow-up after a new upload, when enabled', async () => {
+  const config = require('../config');
+  const { criticalReading } = require('../modules/claim-recognition/criticalPhotoReading');
+  const original = config.claimRecognition.criticalPhotoReading;
+  config.claimRecognition.criticalPhotoReading = true;
+  try {
+    const oldChunks = ['[B1/page-000.jpg - page 1]\nold medical note', '[B1/page-001.jpg - page 1]\nold claim'];
+    const note = criticalReading('[B1/page-000.jpg - page 1]', [{ document: 'medical_record', field: 'follow_up', raw: 'Repeat CBC after 1 week', where: 'plan' }]);
+    const upload = { id: 'u1', barcodeId: null, originalFilename: 'LAB.pdf', storageRef: 'lab.pdf' };
+    CaseDocument.findAll.mockImplementation(async ({ where }) => (where.origin === 'UPLOAD' ? [upload] : docs));
+    readReplyPages.mockResolvedValue({ extractedFields: { merged: true }, nextCheck: 'documents', message: '1 new page(s)' });
+    const result = await job.process({ caseRecord, input: { ...input,
+      'api-claim-recognition': { extractedFields: {}, transcripts: oldChunks, criticalReadings: [note] },
+      'api-document-checking': { documentCheckResult: {} },
+    } });
+    expect(readReplyPages.mock.calls[0][0].allExtra).toEqual([note]);
+    expect(result.output.criticalReadings).toEqual([note]);
+    expect(result.output.transcripts.slice(0, 2)).toEqual(oldChunks);
+  } finally {
+    config.claimRecognition.criticalPhotoReading = original;
+  }
+});
