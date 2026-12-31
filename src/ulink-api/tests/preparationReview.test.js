@@ -264,7 +264,7 @@ describe("diagnosis from the doctor's note", () => {
   });
 
   // Owner 2026-12-31 (UAT AYA-CL-26041363): the claim form's words saved as the doctor's note must not decide the code.
-  it('a note text that is not on the medical pages gives no code: a person reads the note, never STP', async () => {
+  it('a note text that is not on the medical pages gives no code: the claim form decides, and the switch asks a person', async () => {
     pickDiagnosis.mockResolvedValueOnce(FEVER);
     const c = withNote('c/o fever x 1 day');
     c.extractedFields.medical_record.note_not_on_page = true;
@@ -272,7 +272,6 @@ describe("diagnosis from the doctor's note", () => {
     expect(mainDiagnosisTerm).not.toHaveBeenCalled();
     expect(claimPrepMeta.diagnosis.fromMedicalRecord).toBeUndefined();
     expect(diagnosisUnsure(claimPrepMeta.diagnosis, 0.7)).toBe(true);
-    expect(stpDecision).toHaveBeenCalledWith(expect.objectContaining({ noteNotOnPage: true }));
     const line = diagnosisLine(claimPrepMeta);
     expect(line.why).toContain("The AI could not read the doctor's note");
     expect(line.why).not.toContain("Doctor's note says");
@@ -281,7 +280,19 @@ describe("diagnosis from the doctor's note", () => {
     const chosen = { diagCode: 'R50.9', diagDesc: 'Fever, unspecified', source: 'ဓမ္မတာ\nဓမ္မတာ', aiPick: claimPrepMeta.diagnosis };
     const decided = await checkCase({ ...c, preparationChoice: { diagnosis: chosen, benefits: [], by: 'ulink', comment: 'read the note' } });
     expect(diagnosisUnsure(decided.claimPrepMeta.diagnosis, 0.7)).toBe(false);
-    expect(stpDecision).toHaveBeenLastCalledWith(expect.objectContaining({ noteNotOnPage: false }));
+  });
+
+  // Owner 2026-12-31 (ULINK users): the AI decides the code; its doubt is no STP review point. No code found (R69) is.
+  const blockers = () => stpDecision.mock.calls.at(-1)[0].openReviewPoints.map((p) => p.decision);
+  it('an unsure code does not block STP; no code found does', async () => {
+    pickDiagnosis.mockResolvedValueOnce(R69).mockResolvedValueOnce({ ...FEVER, confidence: 0.6 });
+    const { claimPrepMeta } = await checkCase(withNote('c/o fever x 1 day'));
+    expect(diagnosisLine(claimPrepMeta).review).toBeTruthy(); // still shown to the reader
+    expect(blockers()).not.toContain('Diagnosis code');
+
+    pickDiagnosis.mockResolvedValue(R69);
+    await checkCase(withNote('6 faa x 1day'));
+    expect(blockers()).toContain('Diagnosis code');
   });
 
   it('an unsure code from the note waits for a person', async () => {
@@ -363,10 +374,11 @@ describe("diagnosis from the doctor's note", () => {
       expect(line.review).toBeTruthy();
     });
 
-    it('the claim is never STP on such a difference, and the never-STP list also sees the claim form\'s code', async () => {
+    it('such a difference does not block STP, but the never-STP list also sees the claim form\'s code', async () => {
       pickDiagnosis.mockResolvedValueOnce(pickOf('K02.9', 'Dental caries')).mockResolvedValueOnce(FEVER);
       await checkCase(clear());
-      expect(stpDecision).toHaveBeenCalledWith(expect.objectContaining({ diagCode: 'R50.9', formDiagCode: 'K02.9', diagnosisConflict: true }));
+      expect(stpDecision).toHaveBeenCalledWith(expect.objectContaining({ diagCode: 'R50.9', formDiagCode: 'K02.9' }));
+      expect(blockers()).not.toContain('Diagnosis code');
     });
 
     it('the AI was not sure of the claim form\'s code: no stop for it', async () => {

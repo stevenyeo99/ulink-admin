@@ -29,12 +29,13 @@ async function logEvent(transaction, { caseId, prevStatus = null, newStatus, rea
 // The doctor's note comes before the claim form (ULINK users, owner 2026-12-30): the claim form's code is used only when
 // the note gives none. Never under a ULINK rule (its codes are the only ones allowed). Only a note the AI kept as the
 // medical record (present). The search uses the note's main diagnosis or symptom (mainDiagnosisTerm); the pick sees the
-// whole note. A code found here is marked fromMedicalRecord: the same confidence rule as any pick decides whether a
-// person confirms it (owner 2026-11-11: a sure one can go STP), and the summary and STP line say it came from the note.
+// whole note. A code found here is marked fromMedicalRecord: the summary and STP line say it came from the note. Whether a
+// person confirms a doubtful code before IAS is the switch holdUnsureDiagnosis alone (preparationReview.js); a code the AI
+// decided never blocks STP by its doubt (ULINK users, owner 2026-12-31), only by the never-STP list.
 // A clear claim form code stays when the note was not legible, or says only what a vague form says.
 // formCode: the claim form's own code, still held against the never-STP list. otherFormPick: that code when the AI was
-// sure of it and it is of another ICD-10 category (R50 / K02): handwriting can be misread, so a person confirms the
-// note's code (preparationReview.js), and the claim is never STP. An AI call failing keeps the claim form's code.
+// sure of it and it is of another ICD-10 category (R50 / K02): handwriting can be misread, so the
+// summary shows both, and with the switch on a person confirms the note's code. An AI call failing keeps the claim form's code.
 // The claim form's codes that say nothing about the illness: none found (R69), or only "unwell" (R53 Malaise and
 // fatigue, owner 2026-11-12, UAT AYA-CL-26035164: the form said "နေမကောင်း", the note said fever). A person's choice stays.
 const VAGUE_FORM_CODES = new Set(['R69', 'R53']);
@@ -46,7 +47,7 @@ const categoryOf = (pick) => String(pick.pick?.diagCode || '').split('.')[0];
 const vagueFormPick = (pick) => pick.defaulted || VAGUE_FORM_CODES.has(categoryOf(pick));
 
 // A note text that is not on the medical pages (claim-recognition/noteText.js) was not read from the note: it gives no
-// code, and a person reads the note (owner 2026-12-31: the code comes from the doctor's note).
+// code: the claim form's is used, and with the switch on a person reads the note (owner 2026-12-31).
 async function pickFromMedicalRecord(record, formPick) {
   const noteText = record?.present === true ? record.diagnosis_or_treatment?.trim() : null;
   const formVague = vagueFormPick(formPick);
@@ -197,8 +198,11 @@ async function checkCase(caseRecord) {
   // review point blocks STP". A check a person overrode no longer counts.
   const overrides = overridesFromEvents(await CaseEvent.findAll({ where: { caseId: caseRecord.id, reasonCode: 'MANUAL_OVERRIDE' } }));
   const caseFields = caseRecord.toJSON ? caseRecord.toJSON() : caseRecord;
+  // The AI's doubt about a code it found does not count (ULINK users, owner 2026-12-31: the AI decides the code, and the
+  // never-STP list decides STP); no code found (R69) still does.
+  const codeFound = Boolean(diagnosisPick.pick?.diagCode) && !diagnosisPick.defaulted;
   const openReviewPoints = buildAssessmentSummary({ ...caseFields, claimPrepMeta }, { overrides }).reviewPoints
-    .filter((p) => !p.overridden)
+    .filter((p) => !p.overridden && !(codeFound && p.decision === 'Diagnosis code'))
     .map(({ decision, reason }) => ({ decision, reason }));
 
   // STP rules (console Settings) apply per case type + the IAS benefit type each line is submitted
@@ -212,8 +216,6 @@ async function checkCase(caseRecord) {
     // A person's choice keeps the AI pick's fields (aiPick): their code is decided, not the note's.
     diagnosisFromMedicalRecord: Boolean(diagnosisPick.fromMedicalRecord && !diagnosisPick.chosen),
     formDiagCode: (!diagnosisPick.chosen && diagnosisPick.fromMedicalRecord?.formCode) || null,
-    noteNotOnPage: Boolean(!diagnosisPick.chosen && diagnosisPick.noteNotOnPage),
-    diagnosisConflict: Boolean(!diagnosisPick.chosen && diagnosisPick.fromMedicalRecord?.otherFormPick),
     // Vouchers the AI read vitamins / supplements on, or a person rejected them on (SYSTEM_4 E4-10) — numbered like the
     // document check's line.
     vitaminVouchers: invoiceItems.map((item, i) => (item.has_vitamin_or_supplement === true || lines[i]?.vitamin ? i + 1 : null)).filter(Boolean),

@@ -5,7 +5,7 @@ const { Setting } = require('../../db/models');
 const DEFAULTS = {
   // The human-in-the-loop switches (2026-09-29). Both off until Ulink decides.
   // A claim with an open review point (the AI unsure, a possible exclusion, …) never goes STP — a
-  // person checks it first (the JD3 path).
+  // person checks it first (the JD3 path). Doubt about a diagnosis code the AI found does not count (owner 2026-12-31).
   stpBlockOnReviewPoints: false,
   // The document check passed, but the AI was unsure (at or below the threshold) about an item: the case stops for a
   // person to confirm before claim preparation / the IAS revision (SYSTEM_4 E4-09). Off until turned on.

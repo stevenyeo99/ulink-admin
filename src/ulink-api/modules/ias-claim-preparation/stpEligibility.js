@@ -16,13 +16,14 @@ const amount = (n) => Number(n).toLocaleString('en-US');
  *   other vouchers, and the voucher still counts in its type's total;
  * - switch "open review point blocks STP" on (settings) and the case has an open review point — the
  *   AI was unsure, a possible exclusion, … (openReviewPoints: [{ decision, reason }]) — a person checks first.
+ *   Doubt about a diagnosis code the AI found is not one of them (owner 2026-12-31, service.js).
  *
  * - switch "vitamins / supplements: a person approves" on (settings) and a voucher has them (vitaminVouchers: the
  *   voucher numbers) — SYSTEM_4 E4-10.
  *
  * Returns { isStp, source, currency, diagCode, benefits: [{ benefitType, total, allowed, limit }], reasons }.
  */
-function evaluateStp({ rules, blockedDiagnoses, blockedBenefits = [], blockOnReviewPoints = false, blockVitamins = false }, { source, currency, lines, diagCode, openReviewPoints = [], vitaminVouchers = [], balanceBypassed = false, checksOff = [], exclusionLetThrough = false, sameDateLetThrough = false, contractExclusionLetThrough = false, diagnosisFromMedicalRecord = false, formDiagCode = null, diagnosisConflict = false, noteNotOnPage = false }) {
+function evaluateStp({ rules, blockedDiagnoses, blockedBenefits = [], blockOnReviewPoints = false, blockVitamins = false }, { source, currency, lines, diagCode, openReviewPoints = [], vitaminVouchers = [], balanceBypassed = false, checksOff = [], exclusionLetThrough = false, sameDateLetThrough = false, contractExclusionLetThrough = false, diagnosisFromMedicalRecord = false, formDiagCode = null }) {
   const reasons = [];
   const totals = new Map();
   for (const { benefitType, subtotal } of lines) {
@@ -58,11 +59,9 @@ function evaluateStp({ rules, blockedDiagnoses, blockedBenefits = [], blockOnRev
   const blocked = onList(blockedCode);
   if (blocked) reasons.push(`Diagnosis ${blockedCode}${blockedCode === diagCode ? '' : ' of the claim form'} is on the never-STP list (${blocked.codePrefix}${blocked.note ? `: ${blocked.note}` : ''}).`);
 
-  if (noteNotOnPage) reasons.push('The AI could not read the doctor\'s note, so the diagnosis comes from the claim form — a person approves.');
-  if (diagnosisConflict) reasons.push(`The claim form gives another diagnosis (${formDiagCode}) than the doctor's note (${diagCode}) — a person approves.`);
-
   // A code the AI took from the doctor's note (UAT AYA-CL-26035164, owner 2026-11-11 and 2026-12-30: note first):
-  // it does not block STP (an unsure one already stops the case for a person), but the STP line says where it came from.
+  // it does not block STP, also when the AI was unsure or the claim form differs (owner 2026-12-31): only the never-STP
+  // list above does. The STP line says where it came from.
   const notes = diagnosisFromMedicalRecord ? [`Diagnosis ${diagCode} was taken from the doctor's note.`] : [];
 
   if (blockVitamins && vitaminVouchers.length) {
