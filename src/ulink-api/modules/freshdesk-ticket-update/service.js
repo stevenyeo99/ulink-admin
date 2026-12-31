@@ -78,6 +78,21 @@ const newestBarcode = (barcodes) => [...(barcodes || [])].filter((b) => b.barcod
 // Sent only while the ticket's field is empty, so a value that Ops typed stays.
 const WHEN_EMPTY = { cf_log_amount: '0', cf_console_barcode: 'NA' };
 
+// A ticket ULINK opens itself (an API request to the member) needs every mandatory field at once, or production can refuse
+// it and the member gets no email (owner, 2026-12-31). A value not known yet gets its placeholder; the ticket update
+// replaces it later. Case Uploaded By stays STPAI on an API ticket.
+const NEW_TICKET = {
+  ...WHEN_EMPTY,
+  cf_company_name: 'NA',
+  cf_member_name: 'NA',
+  cf_policy_number: 'NA',
+  cf_claimant_name: 'NA',
+  cf_no_of_documents: 0,
+  cf_claim_amount: 0,
+  cf_case_uploaded_by: STPAI,
+};
+const TICKET_TYPE = 'Claim Submission';
+
 // The ticket's custom fields: name -> value for this case. A null value is not sent. A new property is one row here
 // (and the field in Freshdesk, scripts/freshdeskTicketFields.json). Names match ULINK production.
 const FIELDS = {
@@ -148,10 +163,36 @@ function ticketUpdateFor(caseRecord, facts = {}) {
   const mapped = (api ? API_TICKET_STATUS : TICKET_STATUS)[caseRecord.currentStatus] || null;
   return {
     status: facts.statusSent || !mapped ? null : rounded(caseRecord.payAmt) === 0 ? REJECTED : mapped,
-    type: 'Claim Submission',
+    type: TICKET_TYPE,
     fields: Object.fromEntries(Object.entries(api ? API_FIELDS : FIELDS).map(([name, value]) => [name, value(caseRecord, facts) ?? null])),
     whenEmpty: WHEN_EMPTY,
   };
+}
+
+// What an API case's job steps say beyond the case row. own: its DONE steps.
+function apiFacts(own) {
+  // crtDate is IAS's own (Myanmar) time with no zone: its date part is the date.
+  const crtDate = own.find((step) => step.job === 'api-claim-intake')?.output?.crtDate;
+  // Each download lists every console submission of the case, with its image count (expected): the latest is the total.
+  const download = own.filter((step) => step.job === 'api-material-download' && Array.isArray(step.output?.documents))
+    .sort((a, b) => a.createdAt - b.createdAt).pop();
+  // The console's own submissions, and the case-page uploads sent there.
+  const barcodes = own.flatMap((step) => (step.job === 'api-material-download' ? step.output?.documents
+    : step.job === 'api-console-barcode' ? step.output?.barcodes : null) || []);
+  return {
+    submittedDate: typeof crtDate === 'string' ? crtDate.slice(0, 10) : null,
+    pageCount: download ? download.output.documents.reduce((sum, doc) => sum + (doc.expected || 0), 0) : null,
+    barcode: newestBarcode(barcodes),
+  };
+}
+
+/** The type and custom fields of a new ticket for an API case: { type, fields }. steps: the case's ApiCaseStep rows. */
+function newTicketFor(caseRecord, steps) {
+  const own = steps.filter((step) => step.status === 'DONE');
+  const view = { claimNo: caseRecord.claimNo, tpaCaseNumber: caseRecord.tpaCaseNumber, ...apiCaseView(own) };
+  const facts = apiFacts(own);
+  const known = Object.entries(API_FIELDS).map(([name, value]) => [name, value(view, facts)]).filter(([, value]) => value != null && value !== '');
+  return { type: TICKET_TYPE, fields: { ...NEW_TICKET, ...Object.fromEntries(known) } };
 }
 
 function notConfiguredReason() {
@@ -224,23 +265,10 @@ async function casesWithTickets(source) {
     };
     if (source !== 'API') return { caseRecord, ticketId: ticketMessage.messageId.slice('fd-ticket:'.length), facts };
     const own = steps.filter((step) => step.caseId === caseRecord.id && step.status === 'DONE');
-    // crtDate is IAS's own (Myanmar) time with no zone: its date part is the date.
-    const crtDate = own.find((step) => step.job === 'api-claim-intake')?.output?.crtDate;
-    // Each download lists every console submission of the case, with its image count (expected): the latest is the total.
-    const download = own.filter((step) => step.job === 'api-material-download' && Array.isArray(step.output?.documents))
-      .sort((a, b) => a.createdAt - b.createdAt).pop();
-    // The console's own submissions, and the case-page uploads sent there.
-    const barcodes = own.flatMap((step) => (step.job === 'api-material-download' ? step.output?.documents
-      : step.job === 'api-console-barcode' ? step.output?.barcodes : null) || []);
     return {
       caseRecord: { ...caseRecord.get({ plain: true }), ...apiCaseView(own) },
       ticketId: ticketMessage.messageId.slice('fd-ticket:'.length),
-      facts: {
-        ...facts,
-        submittedDate: typeof crtDate === 'string' ? crtDate.slice(0, 10) : null,
-        pageCount: download ? download.output.documents.reduce((sum, doc) => sum + (doc.expected || 0), 0) : null,
-        barcode: newestBarcode(barcodes),
-      },
+      facts: { ...facts, ...apiFacts(own) },
     };
   });
 }
@@ -274,4 +302,4 @@ async function run({ source = 'EMAIL' } = {}) {
   return summary;
 }
 
-module.exports = { run, notConfiguredReason, ticketUpdateFor, statusSent, newestBarcode };
+module.exports = { run, notConfiguredReason, ticketUpdateFor, newTicketFor, statusSent, newestBarcode };

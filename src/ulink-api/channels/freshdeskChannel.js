@@ -192,13 +192,15 @@ function textToHtml(text) {
 }
 
 // The call's fields as JSON, or as multipart when there are attachments. Template attachments are nodemailer-shaped:
-// { filename, path } or { filename, content }. An array field becomes `name[]` in the form.
+// { filename, path } or { filename, content }. An array field becomes `name[]` in the form, an object field
+// `name[key]`.
 async function payloadWith(fields, attachments) {
   const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && !(Array.isArray(v) && v.length === 0)));
   if (!attachments?.length) return clean;
   const form = new FormData();
   for (const [name, value] of Object.entries(clean)) {
     if (Array.isArray(value)) value.forEach((v) => form.append(`${name}[]`, v));
+    else if (value && typeof value === 'object') Object.entries(value).forEach(([key, v]) => form.append(`${name}[${key}]`, String(v)));
     else form.append(name, String(value));
   }
   for (const attachment of attachments) {
@@ -212,6 +214,7 @@ async function payloadWith(fields, attachments) {
  * Send one pipeline email through Freshdesk. Returns the message id for the sender's outbound row.
  *  - No ticket yet (first API case email, or a case that started on IMAP): a new outbound ticket -> fd-ticket:<id>.
  *    A member reply to it comes back as a conversation and joins the same case (fetchNewSubmissions).
+ *    reply.newTicket: its type and custom fields, { type, fields } (production makes several mandatory).
  *  - To the ticket's requester: a reply in the ticket -> fd-conv:<id>. Freshdesk keeps the ticket subject.
  *  - An internal notice (reply.internal) on a case with a ticket: a private note on the ticket -> fd-conv:<id>. Nobody
  *    is emailed and the member never sees it (owner, 2026-12-14, FRESHDESK_NOTES_PLAN.md). Intake skips private notes.
@@ -245,6 +248,7 @@ async function sendReply(submission, reply) {
           cc_emails: [...otherTo, ...ccEmails],
           // In the claims group, as the claim emails are.
           ...(claimsGroupId() && { group_id: claimsGroupId() }),
+          ...(reply.newTicket && { type: reply.newTicket.type, custom_fields: reply.newTicket.fields }),
         },
         reply.attachments
       )

@@ -142,6 +142,15 @@ describe('a team notice on Freshdesk (owner, 2026-12-21)', () => {
   beforeEach(() => { config.channel.driver = 'freshdesk'; });
   afterAll(() => { config.channel.driver = 'imap'; });
 
+  it('only a customer request carries the fields for a new ticket (production makes them mandatory)', async () => {
+    state.requests.push(request('step-1', missingDocs(['No Medical Report(s)'])));
+    await run();
+    expect(sendReply.mock.calls[0][1].newTicket).toMatchObject({ type: 'Claim Submission', fields: { cf_company_name: 'NA', cf_claim_number: '2604050015' } });
+    state.requests.push(notice('step-2'));
+    await run();
+    expect(sendReply.mock.calls[1][1]).not.toHaveProperty('newTicket');
+  });
+
   it('is a private note on the case ticket once the case has one', async () => {
     state.threads.push({ id: 'thread-1', caseId: 'case-1' });
     state.messages.push({ threadId: 'thread-1', direction: 'outbound', toAddr: 'customer@test', messageId: 'fd-ticket:7', referencesHeader: null });

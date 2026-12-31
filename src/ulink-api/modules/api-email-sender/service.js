@@ -5,6 +5,7 @@ const imapSmtpChannel = require('../../channels/imapSmtpChannel');
 const { render, INTERNAL_SUBJECT_PREFIX } = require('../email-sender/templates');
 const { getSettings, DOCUMENT_EMAIL_SKIPPED } = require('../settings/settings');
 const { apiCaseView } = require('../api-pipeline/caseView');
+const { newTicketFor } = require('../freshdesk-ticket-update/service');
 const { OVERRIDE_AREAS } = require('../case-override/override');
 
 // api-email-sender: sends the emails API case jobs ask for (docs/imp/day1/api-case-workflow.md 7.1).
@@ -259,9 +260,12 @@ async function send(request, { customerUnsent = false } = {}) {
   const sender = ticket || !offTicket ? getChannelAdapter() : imapSmtpChannel;
   // A Freshdesk id (fd-ticket:N / fd-conv:N) is no Message-ID: an SMTP email after one starts its own chain.
   const replyTo = ticket || (sender === imapSmtpChannel && /^fd-/.test(last?.messageId || '') ? null : last);
+  // A customer email can open the case's ticket: Freshdesk then gets the ticket's fields with it.
+  const newTicket = !offTicket && config.channel.driver === 'freshdesk'
+    ? newTicketFor(caseRecord, await ApiCaseStep.findAll({ where: { caseId: caseRecord.id } })) : null;
   const { messageId } = await sender.sendReply(
     { messageId: replyTo?.messageId || null, references: replyTo?.referencesHeader || null },
-    { to, cc, subject, bodyText: rendered.bodyText, attachments: rendered.attachments, ...(ticket && internal && { internal: true }) }
+    { to, cc, subject, bodyText: rendered.bodyText, attachments: rendered.attachments, ...(ticket && internal && { internal: true }), ...(newTicket && { newTicket }) }
   );
 
   await sequelize.transaction(async (transaction) => {

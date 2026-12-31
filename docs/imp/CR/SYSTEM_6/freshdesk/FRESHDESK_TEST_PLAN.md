@@ -182,3 +182,156 @@ Result (2026-12-16): pass.
 - 15:17 UTC: the approval job (`/api/jobs/ias-claim-approval/run`) found the settlement row (`CSR_CC_01_2610080016.pdf`), saved paid 200,000 and rejected 0, and moved the case to `API_CLAIM_APPROVED`.
 - 15:17: the next API pipeline run set ticket 16 from JD2-Pending Approval to JD3-Approved, and added Approved Claim Amount 200000 and Case Approved By STPAI. Case Done By STPAI stayed.
 - The approval job itself does not call Freshdesk. The ticket follows at the next API pipeline run (every 30 minutes on UAT).
+
+# Round 2: UAT before production (2026-12-31)
+
+This round makes sure that the Freshdesk changes for production work on UAT. The main question is whether Freshdesk accepts our tickets when the production fields are mandatory. Run the tests in order, and update the table after each run.
+
+Environment: UAT API, `CHANNEL_DRIVER=freshdesk`, Freshdesk `ulinkassist.freshdesk.com`, IAS staging, LM Studio.
+
+## Round 2 status
+
+| # | Test | Checks | Status | Date | Result |
+|---|------|--------|--------|------|--------|
+| 12 | Email, missing documents | LOG Amount 0, Console Barcode NA, JD1-Pending Doc before any upload | Not run | | |
+| 13 | Email, documents complete | The barcode replaces NA, STPAI fields, JD2-Pending Approval | Not run | | |
+| 14 | API, request to the member | A new ticket opens with every mandatory field | Not run | | |
+| 15 | API, no documents at all | A new ticket opens with placeholders | Not run | | |
+| 16 | API, documents complete | Real values replace the placeholders, JD2-Pending Approval | Not run | | |
+| 17 | Values that Ops typed | LOG Amount stays, a status set by hand stays | Not run | | |
+| 18 | Group and policy filter | Emails that are not claims do not become cases | Not run | | |
+
+Tests 12, 14 and 15 decide the go-live. If Freshdesk refuses one of them, do not enable production.
+
+## Round 2 preparation
+
+1. Release the new API build to UAT (`docs/deployment/RELEASE_GUIDE.md`).
+2. Done on 2026-12-31. In Freshdesk UAT, Admin, Ticket Fields, make these nine fields required for agents, as in production: Company Name, Policy Holder Name, Policy Number, Claimant Name, LOG Amount, No of Documents, Claim Amount, Console Barcode, Case Uploaded By. Make Type and Group required too.
+3. The group AYA SOMPO exists in Freshdesk UAT (id 68000017411). Upload the UAT `.env` with `FRESHDESK_GROUP_ID=68000017411`.
+4. Make sure that the ticket creation rule "AYAS New Incoming Ticket Automation" is active in Freshdesk UAT. It puts each email to the support mailbox in the group AYA SOMPO, as the production rule does for `ayahealthinfo@ayasompo.com`.
+5. Keep `API_CASE_CUSTOMER_EMAIL` as it is (owner, 2026-12-31). The ULINK claims team and the developer get each API test email, so tell the team before the tests.
+6. Restart the UAT API, because it reads the `.env` only at the start.
+7. Console, System settings: make sure that email cases, API cases, the mailbox and "Email the customer for missing documents" are on. Keep "Send API member emails to the member's own address" off, because the sample forms hold real customer addresses.
+
+If a request does not arrive, look at the case history and the API log. The text `Freshdesk POST /tickets/outbound_email failed with status 400` means that Freshdesk refused the new ticket. The text `Freshdesk PUT /tickets/<id> failed with status 400` means that it refused an update.
+
+## Test 12: Email, missing documents
+
+Sample: ticket 10 in `DEMO_CASES.md` (Su Yin Mon, policy `AYA/YGN/AYH/25000660`, case number `AYA-CL-26037381`). It has no medical report.
+
+Steps:
+
+1. Send the claim email from the test mailbox to `support@ulinkassist.freshdesk.com`, with the two PDF files attached.
+2. Wait for the email pipeline (every 10 minutes on UAT).
+3. Open the case in the Review workspace. Mark the delegation letter OK, ask the customer for the medical report, and save.
+
+Expected:
+
+- After the reading: type Claim Submission, the values from the claim form, LOG Amount `0`, Console Barcode `NA`.
+- Before the save: the request is a private note, and the customer got only "Claim received".
+- After the save: the customer gets one reply for the medical report, and the ticket is at JD1-Pending Doc.
+- The pipeline run shows no error for `freshdesk-ticket-update`.
+
+## Test 13: Email, documents complete
+
+Steps:
+
+1. Reply on the ticket of test 12 from the test mailbox. Attach a medical report for the same patient and visit date.
+2. Wait for the pipeline. Decide any open finding in the Review workspace.
+3. Wait for the console barcode (about 15 to 30 minutes).
+
+Expected:
+
+- The reply sets the ticket to Open, and no second case is created.
+- After the barcode: Console Barcode shows the newest barcode of the case in place of `NA`, and Case Uploaded By is STPAI.
+- After the claim creation: Claim Number is filled, Case Done By is STPAI, and the status is JD2-Pending Approval.
+- LOG Amount is still `0`.
+- After JD3 approves in IAS staging and the approval job runs: JD3-Approved, Approved Claim Amount, Case Approved By STPAI.
+
+If the claim goes STP, it skips JD2-Pending Approval and gets JD3-Approved after the settlement report.
+
+## Test 14: API, request to the member
+
+Sample: `AYA-CL-26043766` (claim `2610110035`). It waits at `API_DOCUMENTS_REVIEW` and has no ticket.
+
+Steps:
+
+1. Open the case in the Review workspace. Ask the customer about the invoice date, and save.
+
+Expected:
+
+- One new ticket opens, and the addresses in `API_CASE_CUSTOMER_EMAIL` get the request.
+- Every mandatory field has a value from the first moment: Company Name, Policy Holder Name, Policy Number, Claimant Name, Claim Amount `110000`, No of Documents, LOG Amount `0`, the real Console Barcode, and Case Uploaded By STPAI.
+- The case goes to `API_CLAIM_SUSPENDED`, and the ticket goes to JD1-Pending Doc.
+- The case history shows `API_EMAIL_SENT`, and no failed `api-email-sender` step.
+
+## Test 15: API, no documents at all
+
+Sample: a new claim in IAS staging with no images in the console.
+
+Steps:
+
+1. Create the claim in IAS staging. Do not upload images.
+2. Wait 2 hours (`API_MATERIAL_GRACE_MINUTES` is 120). To save time, set it to 5 on UAT for this test, restart the API, and set it back after the test.
+3. At `API_REQUEST_REVIEW`, release the request on the case page.
+
+Expected:
+
+- One new ticket opens, although the claim was not read.
+- Company Name, Policy Holder Name, Policy Number, Claimant Name and Console Barcode are `NA`. LOG Amount, Claim Amount and No of Documents are `0`. Case Uploaded By is STPAI. Claim Number and AYASOMPO Case Number have their real values.
+- The addresses in `API_CASE_CUSTOMER_EMAIL` get the request.
+
+## Test 16: API, documents complete
+
+Steps:
+
+1. Reply on the ticket of test 15 with the claim documents attached.
+2. Wait for the API pipeline (every 30 minutes on UAT). Decide any open finding.
+
+Expected:
+
+- The reply joins the same API case.
+- After the reading, the real values replace `NA` and `0` for the names, the policy number and the claim amount. LOG Amount stays `0`.
+- After the console barcode: Console Barcode shows the barcode of the upload.
+- After the revision: Case Done By is STPAI, and the status is JD2-Pending Approval.
+- No of Documents stays `0`, because an upload is not a console download.
+
+## Test 17: Values that Ops typed
+
+Use the ticket of test 13 or 16.
+
+Steps:
+
+1. In Freshdesk, set LOG Amount to `50000` and the status to Pending.
+2. Wait for two pipeline runs.
+
+Expected:
+
+- LOG Amount stays `50000`.
+- The status stays Pending while the case status does not change. A new case status, for example an approval, sets its own ticket status by design.
+
+## Test 18: Group and policy filter
+
+In production, the group rule goes by the mailbox address. So each email to that mailbox gets the group, also a LOG request or a question. Only the email policy list keeps those emails out. Without a list, such an email becomes a case, and the sender gets the "not recognized" reply.
+
+Steps:
+
+1. Console, System settings, "Email cases: which policies": choose "Only these policies", enter the policies of the go-live, and save.
+2. Send one email with the claim subject and a policy on the list.
+3. Send one email with the subject `Question about my policy`.
+4. In Freshdesk, create one ticket by hand with no claim subject and another group.
+5. Wait for the email pipeline.
+
+Expected:
+
+- The first email becomes a case, and its ticket is in the group AYA SOMPO.
+- The second email is not a case. The run result lists it as "subject not in the claim format", and the sender gets no reply.
+- The third ticket is not a case.
+
+## After round 2
+
+- If all tests pass, make the first production test with one email claim and one API claim, by hand, before you turn on the production cron.
+- If Freshdesk refuses a mandatory field on UAT, write down the error, and stop. Then either the code sends that field, or ULINK makes it not required for agents.
+- Production has Freshdesk rules that UAT does not have, and UAT cannot test them. For a ticket at JD1-Pending Doc in the group AYA SOMPO, Freshdesk sends the member a reminder after 72, 144 and 216 hours. After 288 hours, it changes the type to Close Case Review and the status to Open. ULINK must confirm that these rules also apply to the tickets of this system.
+- Production assigns a ticket to the first agent that replies. That is the agent of the API key, so ULINK must know this name.
+- Production also requires the default field Company, as UAT does. The system does not send it.

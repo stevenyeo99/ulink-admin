@@ -1,7 +1,7 @@
 // modules/freshdesk-ticket-update + channels/freshdeskChannel.js updateTicket: the ticket follows the email case.
 jest.mock('../config', () => ({ channel: { driver: 'freshdesk' }, freshdesk: { domain: 'x.freshdesk.com', apiKey: 'k' } }));
 jest.mock('../db/models', () => ({ EmailMessage: {}, Case: {}, EmailThread: {}, ApiCaseStep: {} }));
-const { ticketUpdateFor, statusSent, newestBarcode } = require('../modules/freshdesk-ticket-update/service');
+const { ticketUpdateFor, newTicketFor, statusSent, newestBarcode } = require('../modules/freshdesk-ticket-update/service');
 const { updateTicket } = require('../channels/freshdeskChannel');
 
 const extractedFields = {
@@ -197,6 +197,30 @@ describe('an API case with a ticket (API_TICKET_PLAN.md Phase 2)', () => {
     expect(ticketUpdateFor(apiAt('API_CLAIM_REVISED'), apiFacts).fields.cf_case_done_by).toBe('STPAI');
     const approved = ticketUpdateFor(apiAt('API_CLAIM_APPROVED', { payAmt: '145000' }), apiFacts).fields;
     expect(approved).toMatchObject({ cf_case_done_by: 'STPAI', cf_case_approved_by: 'STPAI', cf_approved_claim_amount: 145000 });
+  });
+});
+
+// Mandatory for agents on the ULINK production account (read 2026-12-31), without the ones the channel sends itself.
+describe('a new ticket for an API request', () => {
+  const MANDATORY = ['cf_company_name', 'cf_member_name', 'cf_policy_number', 'cf_claimant_name', 'cf_log_amount', 'cf_no_of_documents', 'cf_claim_amount', 'cf_console_barcode', 'cf_case_uploaded_by'];
+  const step = (job, output, status = 'DONE') => ({ job, status, output, createdAt: new Date('2026-12-03T02:00:00Z') });
+  const record = { claimNo: '2610080016', tpaCaseNumber: 'AYA-CL-26043392' };
+
+  it('has a value for every mandatory field before the claim is read', () => {
+    const { type, fields } = newTicketFor(record, [step('api-claim-intake', { crtDate: '2026-10-08 10:00:00' })]);
+    expect(type).toBe('Claim Submission');
+    for (const name of MANDATORY) expect([name, fields[name] ?? '']).not.toEqual([name, '']);
+    expect(fields).toMatchObject({ cf_company_name: 'NA', cf_claim_amount: 0, cf_case_uploaded_by: 'STPAI', cf_claim_number: '2610080016', cf_claim_submitted_date: '2026-10-08' });
+    expect(Object.values(fields)).not.toContain(null);
+  });
+
+  it('uses the real values once they are known, and not those of a failed step', () => {
+    const { fields } = newTicketFor(record, [
+      step('api-material-download', { documents: [{ barcodeId: 'A9', createdAt: '2026-10-08', expected: 9 }] }),
+      step('api-claim-recognition', { recognizedType: 'x', extractedFields }),
+      step('api-member-verification', { iasMemberInfoResponse: { payload: { policyholder: { SCMA_OID_POHO_TYPE: 'POHO_TYPE_G' } } } }, 'FAILED'),
+    ]);
+    expect(fields).toMatchObject({ cf_company_name: 'NA', cf_policy_number: 'P-1', cf_claimant_name: 'Mg Mg', cf_claim_amount: 20000, cf_no_of_documents: 9, cf_console_barcode: 'A9', cf_log_amount: '0' });
   });
 });
 

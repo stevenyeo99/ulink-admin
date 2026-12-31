@@ -255,6 +255,17 @@ describe('sendReply', () => {
     });
   });
 
+  it('a new outbound ticket carries its type and custom fields, as JSON or with an attachment', async () => {
+    global.fetch = jest.fn(async () => reply({ id: 77 }));
+    const newTicket = { type: 'Claim Submission', fields: { cf_policy_number: 'P-1', cf_log_amount: '0', cf_claim_amount: 0 } };
+    const email = { to: 'customer@x.com', subject: 'Claim', bodyText: 'Hi', newTicket };
+    await sendReply({ messageId: null, references: null }, email);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ type: 'Claim Submission', custom_fields: newTicket.fields });
+    await sendReply({ messageId: null, references: null }, { ...email, attachments: [{ filename: 'a.pdf', content: Buffer.from('x') }] });
+    const form = fetch.mock.calls[1][1].body;
+    expect([form.get('type'), form.get('custom_fields[cf_policy_number]'), form.get('custom_fields[cf_claim_amount]')]).toEqual(['Claim Submission', 'P-1', '0']);
+  });
+
   it('a new outbound ticket goes in the claims group when one is set', async () => {
     global.fetch = jest.fn(async () => reply({ id: 77 }));
     config.freshdesk.groupId = '5';
